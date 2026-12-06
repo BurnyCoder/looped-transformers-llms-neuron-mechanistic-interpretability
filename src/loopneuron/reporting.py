@@ -303,7 +303,7 @@ def examples_md(res_dir: Path, h: dict, idx: int = 1) -> str:
             "atlas context; the peak token is in bold):", "", "| neuron | top atlas context | activation | loop |",
             "|---|---|---|---|"]
     out += [f"| {n['unit']} {n['name']} | {_cell(top[n['key']]['text'])} | {top[n['key']]['activation']:.2f} | "
-            f"{top[n['key']]['loop'] + 1} |" for n in ns if n["key"] in top]
+            f"{top[n['key']]['loop']} |" for n in ns if n["key"] in top]  # featured_neurons.jsonl stores loops 1..T
     t0 = think[ns[0]["key"]][idx]
     out += ["", "<details><summary>Same prompt on Ouro-1.4B-Thinking (replication run, seed + 2000, so the unsteered "
             "text differs)</summary>", "", "| condition | continuation |", "|---|---|",

@@ -99,3 +99,13 @@ def test_readme_blocks_have_every_row():
     header = blocks["comparison"].splitlines()[0]
     assert header.count("|") == len(h["neurons"]) + len(h["exploratory"]) + 2
     assert blocks["examples"].count("clamped (") == 2 * len(h["neurons"])  # base model + Thinking replication
+
+
+def test_examples_block_loop_numbers_are_within_T():
+    """featured_neurons.jsonl stores loops 1..T; the examples table must print them unchanged (no second +1)."""
+    import re as _re
+
+    h = headline.load(RES)
+    T = len(h["neurons"][0]["loop"])
+    rows = [r for r in reporting.readme_blocks(RES, h)["examples"].splitlines() if _re.search(r"\| \d+\.\d\d \| \d+ \|$", r)]
+    assert rows and all(1 <= int(r.rsplit("|", 2)[1]) <= T for r in rows)
