@@ -1,11 +1,15 @@
 """Markdown tables rendered directly from results/<model>/*.json (no hand-copied numbers in these tables).
 
-Global context: `run_pipeline.py --phase report` writes reports/tables/*.md. The narrative reports link to these
-tables and copy selected numbers from them or from the results JSON, so every reported number can be traced to a file.
+Global context: `run_pipeline.py --phase report` (or the model-free `python -m loopneuron.render`) writes
+reports/tables/*.md and fills the generated blocks of README.md (`readme_blocks` + `sync_readme`). The narrative
+reports link to these tables and copy selected numbers from them or from the results JSON, so every reported number
+can be traced to a file.
 """
 from __future__ import annotations
 
 import json
+import math
+import re
 from pathlib import Path
 
 import numpy as np
@@ -143,3 +147,249 @@ def write_tables(res_dir: Path, out_dir: Path) -> list[Path]:
         p.write_text(audit_judge_table(rd("audit.json"), rd("llm_judge.json")) + "\n", encoding="utf-8")
         made.append(p)
     return made
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# README generated blocks. Input: the dict from loopneuron.headline.load. Output: markdown strings that sync_readme
+# writes between <!-- BEGIN GENERATED: name --> and <!-- END GENERATED: name --> markers in README.md.
+# ---------------------------------------------------------------------------------------------------------------------
+
+def _num(v: float, nd: int = 3) -> str:
+    """Fixed decimals with a typographic minus; rounding first avoids '−0.000' for tiny negatives."""
+    return f"{round(v, nd) + 0.0:.{nd}f}".replace("-", "−")
+
+
+def _rng(r: tuple, nd: int = 3) -> str:
+    """(lo, hi) -> 'lo–hi' (or 'lo to hi' when lo is negative, so the dash is not read as a minus)."""
+    lo, hi = _num(r[0], nd), _num(r[1], nd)
+    return lo if lo == hi else f"{lo} to {hi}" if lo.startswith("−") else f"{lo}–{hi}"
+
+
+def _le(p: float) -> str:
+    """Upper bound for 'p ≤ x' with 2 significant digits, rounded UP so the bound stays true (2.12e-16 -> 2.2e-16)."""
+    e = math.floor(math.log10(p))
+    m = math.ceil(round(p / 10 ** (e - 1), 6)) / 10  # mantissa in [1, 10] with one decimal, rounded up
+    if m >= 10:
+        m, e = m / 10, e + 1
+    return f"{m:.1f}e{e}" if e < -3 else f"{m * 10 ** e:.{max(1 - e, 0)}f}"
+
+
+def _count(h: dict, f, ref: str = "all_fu") -> str:
+    """'lower than the method for n/K neurons', comparing field f (callable on a neuron row) with the method field."""
+    ns = h["neurons"]
+    return f"lower than the method for {sum(f(n) < n[ref] for n in ns)}/{len(ns)} neurons"
+
+
+def headline_md(h: dict) -> str:
+    """The main-result bullets of the README Highlights section."""
+    s, r, ns = h["study"], h["ranges"], h["neurons"]
+    floor = s["K"] / (s["R"] + 1)  # smallest Holm-adjusted permutation p with K candidates and R random neurons
+    at_floor = np.isclose(r["p_null_holm"][1], floor)
+    who = f"All **{s['n_significant']} of {s['K']}**" if s["n_significant"] == s["K"] else f"**{s['n_significant']} of {s['K']}**"
+    return "\n".join([
+        f"**Main result (pre-registered, positive).** {who} pre-registered neurons steer Ouro-1.4B's text toward their "
+        "concept with statistical significance. For each neuron:",
+        f"- clamping that single neuron at all {len(ns[0]['loop'])} loops raises the concept score of {s['n_tokens']}-token "
+        f"continuations on {s['n_prompts']} held-out prompts (mean ΔC {_rng(r['dC'], 2)}, d_z {_rng(r['dz'], 2)});",
+        f"- Holm-adjusted Wilcoxon p ≤ {_le(r['p_wil_holm'][1])};",
+        f"- it beats {r['beats'][0]}–{r['beats'][1]} of {s['R']} random neurons from the same layer clamped the same way "
+        f"(Holm-adjusted permutation p = {r['p_null_holm'][1]:.4f}"
+        + (", the smallest attainable value" if at_floor else "")
+        + f"; {r['z'][0]:.0f}–{r['z'][1]:.0f} SD above the null mean);",
+        f"- it passes the fluency guards (perplexity ratio {_rng(r['ppl'], 2)}, distinct-2 ≥ {r['d2'][0]:.2f}).",
+        "",
+        "The five neurons and their concepts:" if len(ns) == 5 else "The neurons and their concepts:",
+        *[f"- {n['unit']}: {n['name']}" for n in ns],
+    ])
+
+
+def scores_md(h: dict) -> str:
+    """Eval-score table: the method against the baseline, controls, ablations, robustness checks and replication."""
+    s, r, ns, K = h["study"], h["ranges"], h["neurons"], len(h["neurons"])
+    T = len(ns[0]["loop"])
+    fu = f"{s['n_followup']} × 1"  # follow-up prompt set: the first 60 confirm prompts, one sample
+    rows = [
+        ("No intervention (unsteered)", "baseline", f"{s['n_prompts']} × {s['k']}", "0 (the reference; ΔC is measured "
+         "against it with paired seeds)", "perplexity ratio 1 by definition", "–"),
+        (f"**One neuron clamped at all {T} loops (the method)**", "**method**", f"{s['n_prompts']} × {s['k']}",
+         f"**{_rng(r['dC'])}**", f"Holm Wilcoxon p ≤ {_le(r['p_wil_holm'][1])}; perplexity ratio {_rng(r['ppl'], 2)}; "
+         f"distinct-2 {_rng(r['d2'], 2)}", "–"),
+        ("Random neuron from the same layer, same α", "random control",
+         f"{s['n_null_prompts']} × 1, R = {s['R']} per neuron", f"{_rng(r['null_mean'])} (null mean; 95th percentile "
+         f"{_rng(r['null_q95'])})", "–", f"the method beats {r['beats'][0]}–{r['beats'][1]} of {s['R']} "
+         f"(z {r['z'][0]:.1f}–{r['z'][1]:.1f})"),
+        ("Same neuron, opposite sign (α = −1)", "control", fu, _rng(r["opp1"]), "–", _count(h, lambda n: n["opp1"])),
+        ("Same neuron, opposite sign (α = −4)", "control", fu, _rng(r["opp4"]), "–", _count(h, lambda n: n["opp4"])),
+        ("Same neuron held at 0 (α = 0)", "control", fu, _rng(r["zero"]), "–", _count(h, lambda n: n["zero"])),
+        (f"Method on the follow-up prompts (all {T} loops)", "method (follow-up set)", fu, _rng(r["all_fu"]),
+         "reference for the follow-up rows", "–"),
+        *[(f"Clamp at loop {t} only", "ablation (loop locus)", fu,
+           _rng((min(n["loop"][t - 1] for n in ns), max(n["loop"][t - 1] for n in ns))), "–",
+           _count(h, lambda n, t=t: n["loop"][t - 1])) for t in range(1, T + 1)],
+        (f"All loops clamped, model run with T = 1 loop instead of {T}", "ablation (test-time loops)", fu,
+         _rng(r["T1"]), f"{100 * r['T1_share'][0]:.0f}–{100 * r['T1_share'][1]:.0f}% of the T = {T} effect",
+         _count(h, lambda n: n["T1"])),
+        ("Neuron zeroed on its own top contexts (necessity)", "ablation", f"{ns[0]['abl_n']} contexts, "
+         f"R = {ns[0]['abl_R']}", "– (next-token loss, not ΔC)",
+         f"loss rises more than for random neurons (p < 0.05, unadjusted) for {sum(n['abl_p'] < 0.05 for n in ns)}/{K}", "–"),
+        ("Second embedder (all-MiniLM-L6-v2)", "robustness", f"{s['n_prompts']} × {s['k']}", _rng(r["minilm"]), "–", "–"),
+        (f"{len(s['seed_sets'])} new seed sets", "robustness", f"{s['n_prompts']} × 1 each", _rng(r["seeds"]),
+         f"Wilcoxon p ≤ {_le(max(n['seeds_p'] for n in ns))}", "–"),
+        ("Blind LLM judge (local Qwen3.5-9B), concept rating 0–2", "secondary metric", f"{s['n_judge']} × 1",
+         f"– (rating {_rng(r['judge_c0'], 2)} → {_rng(r['judge_c1'], 2)})",
+         f"fluency 0–2: {ns[0]['judge_f'][0]:.2f} → {_rng(r['judge_f1'], 2)}; Holm p ≤ {_le(r['judge_p_holm'][1])}", "–"),
+        ("Ouro-1.4B-Thinking, same neurons, confirm prompts", "replication", f"{s['n_prompts']} × {s['k']}, "
+         f"R = {s['R_repl']}", _rng(r["think"]), f"Holm Wilcoxon p ≤ {_le(r['think_p'][1])}",
+         f"beats {r['think_beats'][0]}/{s['R_repl']} random neurons"),
+        ("Ouro-1.4B-Thinking, same neurons, fresh reserve prompts", "replication", f"{s['n_prompts']} × {s['k']}, "
+         f"R = {s['R_repl']}", _rng(r["think_fresh"]), f"Holm Wilcoxon p ≤ {_le(r['think_fresh_p'][1])}",
+         f"beats {r['think_fresh_beats'][0]}/{s['R_repl']} random neurons"),
+    ]
+    head = (f"| condition | role | prompts × samples | mean ΔC, range over the {K} neurons | other metrics | "
+            "compared with the method |\n|---|---|---|---|---|---|")
+    return head + "\n" + "\n".join("| " + " | ".join(row) + " |" for row in rows)
+
+
+def comparison_md(h: dict) -> str:
+    """Matrix of mean ΔC: conditions (rows) × neurons (columns), confirmatory neurons plus the exploratory unit."""
+    cols = h["neurons"] + h["exploratory"]
+    T = len(cols[0]["loop"])
+    get = lambda f: [n.get(f) for n in cols]
+    rows = [(f"**method, all {T} loops** (confirm set)", get("dC")), ("random same-layer neuron (null mean)", get("null_mean")),
+            ("method, all loops (follow-up set)", get("all_fu")),
+            *[(f"loop {t} only", [n["loop"][t - 1] for n in cols]) for t in range(1, T + 1)],
+            ("T = 1 loop", get("T1")), ("opposite sign, α = −1", get("opp1")), ("opposite sign, α = −4", get("opp4")),
+            ("held at 0, α = 0", get("zero")), ("MiniLM embedder", get("minilm")),
+            ("Ouro-1.4B-Thinking, confirm prompts", get("think")), ("Ouro-1.4B-Thinking, fresh prompts", get("think_fresh"))]
+    fmt = lambda v: "–" if v is None else _num(v)
+    head = "| condition | " + " | ".join(f"{n['unit']} {n['name']}" for n in cols) + " |\n|---|" + "---|" * len(cols)
+    return head + "\n" + "\n".join(f"| {name} | " + " | ".join(fmt(v) for v in vals) + " |" for name, vals in rows)
+
+
+def _cell(text: str, n: int | None = None) -> str:
+    """Text safe inside a markdown table cell: newlines shown as ⏎, pipes escaped, peak marks <<x>> made bold."""
+    t = text.replace("|", "\\|").replace("\r", "").replace("\n", " ⏎ ").strip()
+    # keep the peak token's leading space outside the bold marks, so "the<< vowels>>" -> "the **vowels**"
+    t = re.sub(r"<<(\s*)(.*?)(\s*)>>", lambda m: f"{m.group(1)}**{m.group(2) or '␣'}**{m.group(3)}", t)
+    return t if n is None or len(t) <= n else t[:n].rstrip() + "…"
+
+
+def _examples(path: Path) -> dict[str, list[dict]]:
+    """confirm/replication examples JSONL -> {neuron key: [examples in saved prompt order]}."""
+    out: dict[str, list[dict]] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        e = json.loads(line)
+        out.setdefault(e["key"], []).append(e)
+    return out
+
+
+def examples_md(res_dir: Path, h: dict, idx: int = 1) -> str:
+    """Saved prompt `idx` (0-based) for every neuron: unsteered vs steered, plus each neuron's top atlas context."""
+    from loopneuron.headline import unit
+
+    base, think = _examples(res_dir / "confirm_examples.jsonl"), _examples(res_dir / "replication_examples.jsonl")
+    top = {}
+    for line in (res_dir / "featured_neurons.jsonl").read_text(encoding="utf-8").splitlines():
+        e = json.loads(line)
+        top.setdefault(e["key"], e)  # featured_jsonl writes contexts in descending activation: first = top context
+    ns = h["neurons"]
+    ex0 = base[ns[0]["key"]][idx]
+    out = [f"Prompt: **\"{_cell(ex0['prompt'])}\"** (saved confirm prompt {idx + 1}, sample 0, the same prompt and seed "
+           "in every row; Ouro-1.4B; 48 new tokens; ⏎ = newline).", "",
+           "| condition | continuation |", "|---|---|", f"| unsteered | {_cell(ex0['unsteered'])} |"]
+    out += [f"| {n['unit']} clamped ({n['name']}, α = {n['alpha']:g}) | {_cell(base[n['key']][idx]['steered'])} |"
+            for n in ns]
+    out += ["", "What each neuron fires on, as a reference for what its steered text should drift toward (its top "
+            "atlas context; the peak token is in bold):", "", "| neuron | top atlas context | activation | loop |",
+            "|---|---|---|---|"]
+    out += [f"| {n['unit']} {n['name']} | {_cell(top[n['key']]['text'])} | {top[n['key']]['activation']:.2f} | "
+            f"{top[n['key']]['loop']} |" for n in ns if n["key"] in top]  # featured_neurons.jsonl stores loops 1..T
+    t0 = think[ns[0]["key"]][idx]
+    out += ["", "<details><summary>Same prompt on Ouro-1.4B-Thinking (replication run, seed + 2000, so the unsteered "
+            "text differs)</summary>", "", "| condition | continuation |", "|---|---|",
+            f"| unsteered | {_cell(t0['unsteered'])} |"]
+    out += [f"| {unit(n['key'])} clamped ({n['name']}) | {_cell(think[n['key']][idx]['steered'])} |" for n in ns]
+    out += ["", "</details>"]
+    return "\n".join(out)
+
+
+def runs_md(res_dir: Path, h: dict) -> str:
+    """Run matrix: every inference/evaluation run of the study (no model is trained). Sizes and seeds are read from the
+    results metadata; seed offsets written as "+ n" are the constants in run_pipeline.py (the screen seed is the .env
+    SEED, which prereg.py stores in candidates.json as SEED + 1000)."""
+    rd = lambda n: json.loads((res_dir / n).read_text(encoding="utf-8"))
+    pre, conf, scr, fu = rd("candidates.json"), rd("confirm.json"), rd("screen.json"), rd("followups.json")
+    rep, fresh, ex = rd("replication.json"), rd("replication_fresh.json"), rd("extras.json")
+    s0, s, n0 = pre["seed"], h["study"], h["neurons"][0]
+    f0 = fu[n0["key"]]
+    alphas = ", ".join(f"{a:g}" for a in [r["alpha"] for r in f0["dose"]["rows"]])
+    Ts = [r["T"] for r in f0["t_sweep"]["rows"]]
+    base, think = pre["model"].split("/")[-1], rep["model"].split("/")[-1]
+    pk = lambda d: f"{d['n_prompts']} × {d['k']} × {d['n_tokens']}"
+    fu_p = f"{s['n_followup']} confirm × 1 × {conf['n_tokens']}"
+    rows = [
+        ("1", "setup_check", base, f"none; loss at T = 1…{len(rd('setup_check.json')['loss_by_T'])} loops", "held-out atlas-stream chunks",
+         "–", "–", "setup_check.json", "sanity check"),
+        ("2", "build_atlas, audit", base, "none; read every neuron at every loop", "8M atlas tokens (ATLAS_TOKENS)", "–", "–",
+         "atlas.pt (Hugging Face), loop_structure.json, cross_loop_corr.npz", "descriptive"),
+        ("3", "screen_candidates", base, f"clamp α ∈ {{1, 2, 4}} × max\\|a\\|, all loops, {len(scr['steered'])} most coherent of "
+         f"{len(scr['pool'])} poles", "25 discovery × 1 × 32", "unsteered", str(s0 - 1000), "screen.json",
+         "selection (discovery prompts)"),
+        ("4", "validate_candidates", base, f"top {len(scr['validation'])} units at their screen α",
+         f"{scr['validation'][0]['n']} other discovery × 1 × {conf['n_tokens']}", "unsteered; fluency and degeneracy guards",
+         f"{s0 - 1000} + 1", "screen.json", "selection (discovery prompts)"),
+        ("5", "confirm_steering", base, f"clamp the K = {pre['K']} units at all {pre['T']} loops (pre-registered α)",
+         f"{pk(conf)} (confirm)", f"unsteered (paired seeds); R = {conf['R']} random same-layer neurons on "
+         f"{conf['n_null_prompts']} × 1", str(conf["seed"]), "confirm.json, confirm_examples.jsonl", "**confirmatory**"),
+        ("6", "followups: specificity", base, "steer neuron i, score concept j", fu_p, "off-diagonal concepts", f"{s0} + 400",
+         "followups.json", "post hoc"),
+        ("7", "followups: dose, loop locus, T sweep", base, f"α ∈ {{{alphas}}}; single loop t = 1…{pre['T']}; "
+         f"T = {Ts[0]}…{Ts[-1]}", fu_p, "all-loop clamp at T = 4 on the same prompts", f"{s0} + 500", "followups.json",
+         "pre-registered secondary (T sweep post hoc)"),
+        ("8", "followups: necessity", base, "zero the neuron on its own top contexts", f"{n0['abl_n']} contexts",
+         f"R = {n0['abl_R']} random same-layer ablations", f"{s0} + 500", "followups.json", "pre-registered secondary"),
+        ("9", "llm_judge", f"{base} texts, Qwen3.5-9B judge", "method vs unsteered, blind 0–2 ratings",
+         f"{s['n_judge']} confirm × 1 × {conf['n_tokens']}", "unsteered texts", str(s0), "llm_judge.json, llm_judge_texts.json",
+         "pre-registered secondary"),
+        ("10", "audit", f"{base} atlas, Qwen3.5-9B explainer", "explain at loop 1 and 4, detect at same / other loop",
+         f"{s['audit_n']} neurons", "shuffled explanation", str(s0 - 1000), "audit.json", "H4 (pre-registered)"),
+        ("11", "extras: seed sets", base, "method", f"{conf['n_prompts']} confirm × 1 × {conf['n_tokens']} per seed set",
+         "unsteered", ", ".join(map(str, ex["seed_sets"])), "extras.json", "post hoc robustness"),
+        ("12", "extras: α = 0", base, "neuron held at 0 at all loops", fu_p, "unsteered", f"{s0} + 500", "extras.json",
+         "post hoc control"),
+        ("13", "extras: keyword log-mass, self-repair", base, "teacher-forced keyword probability on the seed-set texts; "
+         "residual displacement left at the output after a single-loop clamp", f"{conf['n_prompts']} / {s['n_followup']} "
+         "confirm prompts, no sampling", "unsteered", "–", "extras.json", "post hoc"),
+        ("14", "replicate", think, "same neuron indices, base clamp values and concept directions", f"{pk(rep)} (confirm)",
+         f"R = {rep['R']} random neurons on {rep['n_null_prompts']} × 1", str(rep["seed"]),
+         "replication.json, replication_examples.jsonl", "replication"),
+        ("15", "replicate_fresh", think, "same as run 14", f"{pk(fresh)} (unused reserve split)",
+         f"R = {fresh['R']} random neurons on {fresh['n_null_prompts']} × 1", str(fresh["seed"]),
+         "replication_fresh.json, replication_fresh_examples.jsonl", "replication"),
+    ]
+    head = ["#", "phase", "model", "intervention", "prompts × samples × new tokens", "compared against", "seed",
+            "output (results/Ouro-1.4B/)", "status"]
+    return "\n".join(["| " + " | ".join(head) + " |", "|" + "---|" * len(head)] + ["| " + " | ".join(r) + " |" for r in rows])
+
+
+def readme_blocks(res_dir: Path, h: dict) -> dict[str, str]:
+    """All generated README blocks, keyed by marker name."""
+    return {"headline": headline_md(h), "scores": scores_md(h), "comparison": comparison_md(h),
+            "examples": examples_md(res_dir, h), "runs": runs_md(res_dir, h)}
+
+
+def sync_readme(path: Path, blocks: dict[str, str]) -> bool:
+    """Replace the body of each <!-- BEGIN GENERATED: name --> … <!-- END GENERATED: name --> block; returns whether
+    the file changed. Raises KeyError if a block's markers are missing, so a renamed marker cannot be skipped silently."""
+    old = path.read_text(encoding="utf-8")
+    text = old
+    for name, body in blocks.items():
+        # the body between the markers is optional, so a freshly added empty block is filled too
+        pat = re.compile(rf"(<!-- BEGIN GENERATED: {re.escape(name)} -->\n)(?:.*?\n)?(<!-- END GENERATED: {re.escape(name)} -->)",
+                         re.S)
+        if not pat.search(text):
+            raise KeyError(f"{path.name} has no generated block '{name}'")
+        text = pat.sub(lambda m: m.group(1) + body.strip("\n") + "\n" + m.group(2), text)  # lambda: body is no template
+    if text != old:
+        path.write_text(text, encoding="utf-8")
+    return text != old

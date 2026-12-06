@@ -216,6 +216,97 @@ def neuron_loops(tokens: list[str], acts: np.ndarray, title: str, path: Path):
     return _save(fig, path)
 
 
+def comparison(h: dict, path: Path):
+    """Strip plot: mean ΔC of every confirmatory neuron (one dot each) under the method, controls, ablations and
+    replication. Color = role of the condition (never the neuron); a short tick marks the mean over neurons."""
+    ns, s = h["neurons"], h["study"]
+    T = len(ns[0]["loop"])
+    fu, cf = f"{s['n_followup']}×1", f"{s['n_prompts']}×{s['k']}"
+    rows = [(f"method: all {T} loops ({cf})", "method", [n["dC"] for n in ns]),
+            (f"method: all {T} loops, follow-up set ({fu})", "method", [n["all_fu"] for n in ns]),
+            (f"Thinking model, confirm prompts ({cf})", "replication", [n["think"] for n in ns]),
+            (f"Thinking model, fresh prompts ({cf})", "replication", [n["think_fresh"] for n in ns]),
+            (f"T = 1 loop, clamped ({fu})", "ablation", [n["T1"] for n in ns]),
+            *[(f"loop {t} only ({fu})", "ablation", [n["loop"][t - 1] for n in ns]) for t in range(T, 0, -1)],
+            (f"random same-layer neuron, null mean ({s['n_null_prompts']}×1)", "control", [n["null_mean"] for n in ns]),
+            (f"opposite sign, α = −1 ({fu})", "control", [n["opp1"] for n in ns]),
+            (f"opposite sign, α = −4 ({fu})", "control", [n["opp4"] for n in ns]),
+            (f"held at 0, α = 0 ({fu})", "control", [n["zero"] for n in ns])]
+    color = {"method": S1, "replication": S3, "ablation": S2, "control": GRAY}
+    fig, ax = plt.subplots(figsize=(9.2, 0.42 * len(rows) + 1.6))
+    offs = np.linspace(-0.16, 0.16, len(ns))  # fixed per-neuron offsets (not random jitter): same neuron, same row slot
+    for i, (label, role, vals) in enumerate(rows):
+        y = len(rows) - 1 - i
+        ax.scatter(vals, y + offs, s=42, color=color[role], edgecolor=SURF, linewidth=1.5, zorder=3)  # 2px surface ring
+        ax.plot([np.mean(vals)] * 2, [y - 0.3, y + 0.3], color=INK, lw=1.5, zorder=4)
+    ax.axvline(0, color=INK2, lw=1)
+    ax.xaxis.set_major_formatter(lambda v, _: f"{round(v, 2) + 0.0:.2f}")  # no '−0.00' tick from float noise
+    ax.set_yticks(range(len(rows)), [r[0] for r in rows][::-1], fontsize=9)
+    ax.grid(axis="y", visible=False)
+    ax.set(xlabel="mean ΔC (steered − unsteered); one dot per neuron, black tick = mean",
+           title=f"Method vs controls, ablations and replication ({len(ns)} neurons)")
+    for role in ("method", "replication", "ablation", "control"):
+        ax.scatter([], [], s=42, color=color[role], label=role)
+    ax.legend(loc="lower right", fontsize=8)
+    return _save(fig, path)
+
+
+def examples_gif(res_dir: Path, h: dict, path: Path, idx: int = 1, words_per_frame: int = 2, fps: int = 6):
+    """Typewriter GIF of saved confirm prompt `idx`: unsteered continuation (left) and the continuation with each
+    confirmed neuron clamped (right, one neuron after another). Text only from confirm_examples.jsonl, unselected
+    within the prompt: all neurons share the prompt and the sampling seed.
+    PillowWriter: https://matplotlib.org/stable/api/_as_gen/matplotlib.animation.PillowWriter.html"""
+    import textwrap
+
+    from matplotlib.animation import FuncAnimation, PillowWriter
+
+    ex = {}
+    for line in (res_dir / "confirm_examples.jsonl").read_text(encoding="utf-8").splitlines():
+        e = json.loads(line)
+        ex.setdefault(e["key"], []).append(e)
+    ns = h["neurons"]
+    clean = lambda t: " ".join(t.replace("\n", " ↵ ").split())  # newline -> ↵ (glyph in the default DejaVu font)
+    first = ex[ns[0]["key"]][idx]
+    base_words = clean(first["unsteered"]).split()
+    plan = []  # (neuron index, steered words shown, unsteered words shown) per frame
+    for i, n in enumerate(ns):
+        sw = clean(ex[n["key"]][idx]["steered"]).split()
+        steps = range(0, len(sw) + words_per_frame, words_per_frame)
+        plan += [(i, min(k, len(sw)), min(k, len(base_words)) if i == 0 else len(base_words)) for k in steps]
+        plan += [(i, len(sw), len(base_words))] * (2 * fps)  # hold the finished text for 2 seconds
+    fig = plt.figure(figsize=(9.6, 4.8), dpi=100)
+    wrap = lambda words: textwrap.fill(" ".join(words), 44)
+    fig.text(0.03, 0.93, "Same prompt, same seed: one neuron clamped at all 4 loops (Ouro-1.4B)", fontsize=13,
+             weight="bold", color=INK)
+    fig.text(0.03, 0.865, textwrap.fill(f'Prompt: "{first["prompt"]}"', 100), fontsize=10.5, color=INK2, va="top")
+    boxes = [fig.add_axes([0.03, 0.07, 0.45, 0.70]), fig.add_axes([0.52, 0.07, 0.45, 0.70])]
+    for ax, edge in zip(boxes, (GRAY, S1)):
+        ax.set(xticks=[], yticks=[])
+        ax.grid(False)
+        for sp in ax.spines.values():
+            sp.set(visible=True, color=edge, linewidth=2)
+    head_l = boxes[0].text(0.04, 0.95, "unsteered\nno intervention", fontsize=11, weight="bold", color=INK, va="top")
+    head_r = boxes[1].text(0.04, 0.95, "", fontsize=11, weight="bold", color=INK, va="top")
+    body_l = boxes[0].text(0.04, 0.76, "", fontsize=11.5, color=INK, va="top", linespacing=1.45)
+    body_r = boxes[1].text(0.04, 0.76, "", fontsize=11.5, color=INK, va="top", linespacing=1.45)
+    step = fig.text(0.97, 0.02, "", fontsize=8.5, color=INK2, ha="right")
+
+    def draw(f):
+        """Frame f of the plan: header of the current neuron and the typed prefixes of both texts."""
+        i, k_s, k_b = plan[f]
+        n = ns[i]
+        head_r.set_text(f"{n['unit']} clamped (α = {n['alpha']:g})\n{n['name']}")  # two lines: names are long
+        body_l.set_text(wrap(base_words[:k_b]))
+        body_r.set_text(wrap(clean(ex[n["key"]][idx]["steered"]).split()[:k_s]))
+        step.set_text(f"neuron {i + 1}/{len(ns)} · saved confirm prompt {idx + 1}, sample 0 · results/Ouro-1.4B/confirm_examples.jsonl")
+        return head_r, body_l, body_r, step
+
+    anim = FuncAnimation(fig, draw, frames=len(plan), blit=False)
+    anim.save(path, writer=PillowWriter(fps=fps))
+    plt.close(fig)
+    return path
+
+
 def all_figures(res_dir: Path, fig_dir: Path) -> list[Path]:
     """Render every figure whose inputs exist."""
     fig_dir.mkdir(parents=True, exist_ok=True)

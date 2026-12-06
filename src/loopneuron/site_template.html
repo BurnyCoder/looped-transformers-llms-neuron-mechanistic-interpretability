@@ -1,0 +1,487 @@
+<!doctype html>
+<!-- Template for docs/index.html. loopneuron.site.write_site replaces the DATA placeholder below with results JSON.
+     Charts: Plotly.js 4.3.1 (https://plotly.com/javascript/reference/). Palette and mark rules follow plots.py
+     (blue = method, orange = single-loop ablation, aqua = replication, gray = controls / null). Edit this file, then
+     run `uv run python -m loopneuron.render`; never edit docs/index.html directly. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neurons of a Looped Language Model: interactive results</title>
+<script src="https://cdn.plot.ly/plotly-4.3.1.min.js" charset="utf-8"></script>
+<style>
+  :root { --surface:#fcfcfb; --plane:#f4f4f1; --ink:#0b0b0b; --ink2:#52514e; --grid:#e6e5e1; --method:#2a78d6;
+          --abl:#eb6834; --repl:#1baf7a; --gray:#8c8b86; color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--plane);
+         line-height:1.55; }
+  header { background:#eef4fc; padding:28px 32px 18px; border-bottom:1px solid var(--grid); }
+  header h1 { margin:0 0 4px; font-size:30px; }
+  header .sub { font-size:18px; margin:0 0 8px; }
+  header .meta, header .links { color:var(--ink2); font-size:14px; }
+  header .links a { margin-right:14px; }
+  a { color:var(--method); }
+  .filters { position:sticky; top:0; z-index:5; background:var(--surface); border-bottom:1px solid var(--grid);
+             padding:10px 32px; display:flex; gap:18px; align-items:center; flex-wrap:wrap; font-size:14px; }
+  .filters select, .filters input { font-size:14px; padding:3px 6px; }
+  nav { font-size:13px; color:var(--ink2); }
+  nav a { margin-right:10px; }
+  main { max-width:1180px; margin:0 auto; padding:10px 24px 60px; }
+  section { background:var(--surface); border:1px solid var(--grid); border-radius:8px; padding:18px 22px; margin:18px 0; }
+  section h2 { margin:0 0 6px; font-size:22px; }
+  .explain { display:grid; grid-template-columns: 1fr 1fr; gap:16px; font-size:14.5px; }
+  .explain div { background:var(--plane); border-radius:6px; padding:10px 12px; }
+  .explain b.tag { display:block; font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--ink2); }
+  .chart { width:100%; height:420px; }
+  .chart.short { height:300px; }
+  .row { display:grid; grid-template-columns: 1fr 1fr; gap:12px; }
+  .note { font-size:13px; color:var(--ink2); }
+  table { border-collapse:collapse; font-size:13px; width:100%; margin:10px 0; }
+  th, td { border-bottom:1px solid var(--grid); padding:5px 7px; text-align:left; vertical-align:top;
+           font-variant-numeric: tabular-nums; }
+  th { background:var(--plane); }
+  .tablewrap { overflow-x:auto; }
+  .ex { display:grid; grid-template-columns: 1fr 1fr; gap:12px; }
+  .ex .box { border:2px solid var(--gray); border-radius:6px; padding:10px 12px; white-space:pre-wrap; font-size:14px; }
+  .ex .box.steer { border-color:var(--method); }
+  .ex .box h4 { margin:0 0 6px; font-size:13px; }
+  .ctx { font-family: Consolas, monospace; font-size:12.5px; background:var(--plane); border-radius:4px; padding:6px 8px;
+         margin:4px 0; white-space:pre-wrap; }
+  .ctx b { background:#fde3d6; }
+  button.toggle { font-size:13px; padding:4px 10px; margin-right:6px; border:1px solid var(--grid); border-radius:4px;
+                  background:var(--plane); cursor:pointer; }
+  button.toggle.on { background:var(--method); color:#fff; border-color:var(--method); }
+  @media (max-width: 800px) { .explain, .row, .ex { grid-template-columns: 1fr; } header, .filters { padding-left:14px; }
+    .filters { position:static; } main { padding:6px 8px 40px; } section { padding:12px 10px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Neurons of a Looped Language Model</h1>
+  <p class="sub">Neuron-level interpretability and pre-registered causal steering of the looped LM Ouro-1.4B</p>
+  <div class="meta">Libor “Burny” Burian · Hypercurious Lab · interactive companion to the paper</div>
+  <div class="links">
+    <a href="https://github.com/BurnyCoder/looped-transformers-llms-neuron-mechanistic-interpretability">Code and README</a>
+    <a href="https://github.com/BurnyCoder/looped-transformers-llms-neuron-mechanistic-interpretability/blob/main/paper/paper.pdf">Paper (PDF)</a>
+    <a href="https://github.com/BurnyCoder/looped-transformers-llms-neuron-mechanistic-interpretability/blob/main/reports/summary.md">Summary report</a>
+    <a href="viewer/index.html">Neuron viewer</a>
+    <a href="https://huggingface.co/datasets/BurnyCoder/ouro-1.4b-neuron-atlas">Atlas dataset (Hugging Face)</a>
+  </div>
+</header>
+<div class="filters">
+  <label>Neuron for the per-neuron charts: <select id="neuron"></select></label>
+  <nav><a href="#tldr">TL;DR</a><a href="#main">Main result</a><a href="#null">Null</a><a href="#compare">Method vs controls</a>
+    <a href="#dose">Dose</a><a href="#loops">Loops</a><a href="#spec">Specificity</a><a href="#structure">Loop structure</a>
+    <a href="#judge">Judge &amp; audit</a><a href="#repl">Replication</a><a href="#examples">Examples</a></nav>
+</div>
+<main>
+
+<section id="tldr">
+  <h2>TL;DR</h2>
+  <div class="explain">
+    <div><b class="tag">In plain words</b>Ouro-1.4B is a language model that runs the same 24 layers 4 times in a row for
+      every token. We looked at single "neurons" inside it, found ones that respond to one topic (letters and sounds,
+      spiritual non-duality, teaching, forum answers, electron orbitals), and forced each one "on". All
+      <span data-k="n_sig"></span> pre-registered neurons pulled the model's writing toward their topic, far more than
+      randomly chosen neurons did. Forcing a neuron on in only one of the 4 passes barely works: the later passes undo it.</div>
+    <div><b class="tag">For experts</b>Clamping one SwiGLU neuron (input of <code>down_proj</code>) to α·max|a| at all
+      positions and loops raises a contrastive embedding concept score by ΔC <span data-k="dC"></span>
+      (d_z <span data-k="dz"></span>; <span data-k="n_prompts"></span> held-out prompts × <span data-k="k"></span>
+      samples; Holm Wilcoxon p ≤ <span data-k="p_wil"></span>). Each neuron beats <span data-k="beats"></span> of
+      <span data-k="R"></span> random same-layer neurons (z <span data-k="z"></span>). Single-loop clamps give
+      ΔC ≤ <span data-k="loop_max"></span> (super-additive across loops); the effects replicate on Ouro-1.4B-Thinking.</div>
+  </div>
+</section>
+
+<section id="main">
+  <h2>Main result: one neuron, clamped at every loop, steers generation</h2>
+  <div class="explain">
+    <div><b class="tag">In plain words</b>Each blue dot is how much one neuron moved the text toward its topic (higher =
+      more). The bar around it is the 95% confidence interval. The gray tick is how far the strongest 5% of random
+      neurons from the same layer moved the text toward the same topic. Every blue interval sits far to the right of
+      its gray tick.</div>
+    <div><b class="tag">Technical</b>Mean ΔC over <span data-k="n_prompts"></span> confirm prompts (k =
+      <span data-k="k"></span> samples, <span data-k="n_tokens"></span> tokens) with percentile-bootstrap 95% CIs.
+      Null: <span data-k="R"></span> random alive neurons of the same layer at the same relative α, scored with the
+      candidate's concept direction on <span data-k="n_null"></span> prompts (sample 0). Holm permutation p =
+      <span data-k="p_null"></span> is the floor for K = <span data-k="K"></span>, R = <span data-k="R"></span>.
+      Perplexity ratio <span data-k="ppl"></span>; distinct-2 ≥ <span data-k="d2"></span>.</div>
+  </div>
+  <p><button class="toggle on" id="t-forest">Means with 95% CI</button><button class="toggle" id="t-box">Every prompt</button></p>
+  <div id="ch-forest" class="chart"></div>
+</section>
+
+<section id="null">
+  <h2>The random-neuron null for the selected neuron</h2>
+  <div class="explain">
+    <div><b class="tag">In plain words</b>Gray bars: 100 random neurons from the same layer, each forced on the same way,
+      scored on the selected neuron's topic. Blue line: the selected neuron. If the blue line sits right of nearly all
+      bars, the effect is specific to this neuron, not to "forcing any neuron on".</div>
+    <div><b class="tag">Technical</b>Statistic: mean ΔC on the first <span data-k="n_null"></span> confirm prompts,
+      sample 0, for the candidate and for each null neuron. Empirical p = (1 + #{null ≥ candidate}) / (R + 1)
+      (Phipson &amp; Smyth 2010). Only the <span data-k="K"></span> confirmatory neurons have a null.</div>
+  </div>
+  <div id="ch-null" class="chart short"></div>
+</section>
+
+<section id="compare">
+  <h2>Method vs baseline, controls, ablations and replication</h2>
+  <div class="explain">
+    <div><b class="tag">In plain words</b>Each row is one way of intervening; each dot is one neuron. The method (blue)
+      and the replication on a second model (aqua) move the text a lot. Clamping in only one of the 4 passes (orange) barely moves
+      it, while running the model with a single pass (T = 1) and clamping in it keeps most of the effect. Random neurons, the opposite
+      sign and clamping to zero (gray) do nothing or push slightly away.</div>
+    <div><b class="tag">Technical</b>Follow-up rows use the first <span data-k="n_followup"></span> confirm prompts, one
+      sample (post hoc), with their own all-loop reference (ΔC <span data-k="all_fu"></span>). The null row uses
+      <span data-k="n_null"></span> prompts. Hover a dot for the neuron and value. Tables below give ranges and per-neuron
+      values; they are the same tables as in the README.</div>
+  </div>
+  <div id="ch-compare" class="chart" style="height:520px"></div>
+  <div class="tablewrap" id="tab-scores"></div>
+  <div class="tablewrap" id="tab-comparison"></div>
+</section>
+
+<section id="dose">
+  <h2>Dose-response and fluency cost (selected neuron)</h2>
+  <div class="explain">
+    <div><b class="tag">In plain words</b>Turning the neuron up harder moves the text more, until the effect levels off,
+      while the text gets less fluent (perplexity rises). Turning it the other way does not move the text toward the
+      topic.</div>
+    <div><b class="tag">Technical</b>Clamp = α × max|a| on the neuron's pole, all loops; <span data-k="n_followup"></span>
+      prompts × 1 sample; 95% bootstrap CI band. The dashed line marks the saturation scale c* predicted by the sandwich
+      RMSNorm (median ‖W_down a‖ / ‖w_i‖ over loops, divided by max|a|); no curve is fitted. Opposite-sign clamps
+      (α = −1, −4) across neurons: ΔC <span data-k="opp"></span>.</div>
+  </div>
+  <div class="row"><div id="ch-dose" class="chart short"></div><div id="ch-ppl" class="chart short"></div></div>
+</section>
+
+<section id="loops">
+  <h2>Loops: where the clamp must be applied (selected neuron)</h2>
+  <div class="explain">
+    <div><b class="tag">In plain words</b>The same neuron runs once in each of the 4 passes. Forcing it on in only one pass
+      barely changes the text, because the following passes repair the push. Forcing it on in every pass works, and it
+      already works when the model is run with a single pass.</div>
+    <div><b class="tag">Technical</b>Single-loop clamps give ΔC ≤ <span data-k="loop_max"></span> for the confirmed
+      neurons vs <span data-k="all_fu"></span> for all loops (super-additive). Self-repair: a single-loop injection at
+      loops 1–3 keeps <span data-k="repair_early"></span> of its relative residual displacement at the final norm, at the
+      last loop <span data-k="repair_last"></span> (ranges over the 5 confirmed neurons). T sweep: clamped at every loop while running T = 1…8 loops; T = 1
+      gives <span data-k="T1_share"></span> of the T = 4 effect. KL = next-token KL divergence from the unsteered model.</div>
+  </div>
+  <div class="row"><div id="ch-locus" class="chart short"></div><div id="ch-locus-kl" class="chart short"></div></div>
+  <div class="row"><div id="ch-tsweep" class="chart short"></div><div id="ch-tsweep-kl" class="chart short"></div></div>
+  <div id="ch-repair" class="chart short"></div>
+</section>
+
+<section id="spec">
+  <h2>Specificity: each neuron moves its own concept most</h2>
+  <div class="explain">
+    <div><b class="tag">In plain words</b>Rows: the neuron that was forced on. Columns: the topic that was measured.
+      Red on the diagonal and pale elsewhere means each neuron pushes its own topic, not every topic.</div>
+    <div><b class="tag">Technical</b>Mean ΔC on concept direction j when steering neuron i (<span data-k="n_followup"></span>
+      prompts × 1 sample, post hoc). The diagonal is the row maximum for every neuron, <span data-k="spec"></span>× the
+      largest off-diagonal entry. Diverging scale centered at 0.</div>
+  </div>
+  <div id="ch-spec" class="chart"></div>
+</section>
+
+<section id="structure">
+  <h2>Loop structure of all 135,168 neurons</h2>
+  <div class="explain">
+    <div><b class="tag">In plain words</b>For every neuron we noted in which pass it fires most strongly. More neurons peak
+      in the first pass than in any later pass. A neuron's activity in pass 1 and pass 4 is related but not identical, and
+      neighbouring passes become more and more alike.</div>
+    <div><b class="tag">Technical</b><span data-k="peak1"></span> of neuron poles peak at loop 1, <span data-k="peakT"></span>
+      at loop 4 (atlas, 8M tokens). Same-token Pearson r between loops on held-out text: median r(1,4) =
+      <span data-k="r14"></span>; adjacent loops <span data-k="radj"></span> (medians over all neurons; the lines below
+      show per-layer medians).</div>
+  </div>
+  <div class="row"><div id="ch-peak" class="chart short"></div><div id="ch-corr" class="chart short"></div></div>
+</section>
+
+<section id="judge">
+  <h2>Blind LLM judge and the loop-polysemanticity audit</h2>
+  <div class="explain">
+    <div><b class="tag">In plain words</b>A separate local AI model (Qwen3.5-9B) rated, without knowing which was which,
+      how much each text is about the neuron's topic and how fluent it is. Steered texts are rated more on-topic but less
+      fluent. A second test asked whether a neuron's description written from pass 1 also fits pass 4: it fits about as
+      well, so we found no sign that neurons switch jobs between passes, though the describer is weak.</div>
+    <div><b class="tag">Technical</b>AxBench-style 0–2 ratings on <span data-k="n_judge"></span> prompts: concept
+      <span data-k="judge_c0"></span> → <span data-k="judge_c1"></span> (Holm p ≤ <span data-k="judge_p"></span>),
+      fluency <span data-k="judge_f0"></span> → <span data-k="judge_f1"></span>. Audit of <span data-k="audit_n"></span>
+      neurons, Delphi detection balanced accuracy: same loop <span data-k="audit_same"></span> vs cross loop
+      <span data-k="audit_cross"></span> (paired two-sided Wilcoxon p = <span data-k="audit_p"></span>); shuffled-explanation
+      control <span data-k="audit_shuf"></span>. Dots: mean ± 1.96 SE.</div>
+  </div>
+  <div class="row"><div id="ch-judge" class="chart" style="height:380px"></div><div id="ch-fluency" class="chart" style="height:380px"></div></div>
+  <div id="ch-audit" class="chart short"></div>
+</section>
+
+<section id="repl">
+  <h2>Replication on Ouro-1.4B-Thinking</h2>
+  <div class="explain">
+    <div><b class="tag">In plain words</b>The same neuron numbers in a fine-tuned "reasoning" version of the model steer
+      just as well, both on the original test prompts (new random seeds) and on 100 prompts never used before.</div>
+    <div><b class="tag">Technical</b>Same indices, clamp values and concept directions as the base model; R =
+      <span data-k="R_repl"></span> random neurons (descriptive). ΔC <span data-k="think"></span> (confirm prompts,
+      seed + 2000) and <span data-k="think_fresh"></span> (reserve prompts, seed + 6000). SFT barely changed the weights:
+      worst per-neuron weight cosine ≥ <span data-k="cos_q01"></span> for 99% of neurons in the candidate layers,
+      ≥ <span data-k="cos_min"></span> for the five neurons.</div>
+  </div>
+  <div id="ch-repl" class="chart"></div>
+</section>
+
+<section id="examples">
+  <h2>Examples: what the model writes (selected neuron)</h2>
+  <div class="explain">
+    <div><b class="tag">In plain words</b>The same prompt and the same random seed, with and without the neuron forced
+      on. Below: the texts that make this neuron fire most, which show what topic to expect.</div>
+    <div><b class="tag">Technical</b>Sample 0 of the first 8 confirm prompts, as saved by the confirmatory and replication
+      runs (not selected). 48 new tokens; ↵ = newline. Top contexts from the 8M-token atlas, peak token highlighted.
+      No text was saved for the random-neuron control or the single-loop ablations.</div>
+  </div>
+  <p><label>Prompt <input type="range" id="prompt" min="1" max="8" value="2"> <span id="prompt-n"></span></label>
+     &nbsp; <button class="toggle on" id="m-base">Ouro-1.4B</button><button class="toggle" id="m-think">Ouro-1.4B-Thinking</button></p>
+  <p id="ex-prompt"></p>
+  <div class="ex"><div class="box"><h4>unsteered</h4><span id="ex-un"></span></div>
+    <div class="box steer"><h4 id="ex-steer-h"></h4><span id="ex-st"></span></div></div>
+  <h3 style="font-size:16px">What this neuron fires on</h3>
+  <p class="note" id="ex-label"></p>
+  <div id="ex-top"></div>
+</section>
+<p class="note">Every number on this page is computed from <code>results/Ouro-1.4B/*.json</code> by
+  <code>src/loopneuron/site.py</code>. Regenerate with <code>uv run python -m loopneuron.render</code>.</p>
+</main>
+
+<script>
+const D = /*DATA*/null;
+const C = {method:"#2a78d6", abl:"#eb6834", repl:"#1baf7a", gray:"#8c8b86", ink:"#0b0b0b", ink2:"#52514e",
+           grid:"#e6e5e1", surf:"#fcfcfb"};
+const T = D.T;
+const BASE = {paper_bgcolor:C.surf, plot_bgcolor:C.surf, margin:{l:70, r:20, t:44, b:56, pad:2}, hovermode:"closest",
+  font:{family:"system-ui, -apple-system, 'Segoe UI', sans-serif", size:13, color:C.ink},
+  xaxis:{gridcolor:C.grid, zerolinecolor:C.ink2, automargin:true}, yaxis:{gridcolor:C.grid, zerolinecolor:C.ink2, automargin:true},
+  legend:{orientation:"h", yref:"container", y:0, yanchor:"bottom", x:0}, title:{x:0.01, font:{size:15}}};
+const CFG = {responsive:true, displaylogo:false};
+const NARROW = window.matchMedia("(max-width: 800px)").matches;  // phones: smaller text, no toolbar, short labels
+if (NARROW) { BASE.font.size = 10; CFG.displayModeBar = false; }
+// deep merge so a chart can override one axis property without dropping the shared grid styling
+const merge = (a, b) => { for (const k in b) { const v = b[k];
+  if (v && typeof v === "object" && !Array.isArray(v) && a[k] && typeof a[k] === "object") merge(a[k], v); else a[k] = v; }
+  return a; };
+const plot = (id, traces, layout) => Plotly.react(id, traces, merge(structuredClone(BASE), layout), CFG);
+const f3 = (v) => (v === null || v === undefined) ? "–" : (Math.round(v * 1000) / 1000 + 0).toFixed(3);
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const CN = D.neurons.filter(n => n.confirmatory);
+const label = (n) => `${n.unit} ${n.name}`;
+document.querySelectorAll("[data-k]").forEach(el => { el.textContent = D.fmt[el.dataset.k]; });
+document.getElementById("tab-scores").innerHTML = D.tables.scores;
+document.getElementById("tab-comparison").innerHTML = D.tables.comparison;
+
+// one neuron selector scopes every per-neuron chart (filters live in one row above the charts)
+const sel = document.getElementById("neuron");
+D.neurons.forEach((n, i) => { const o = document.createElement("option"); o.value = i; o.textContent = label(n); sel.appendChild(o); });
+const cur = () => D.neurons[+sel.value];
+
+function forest(mode) {
+  const ys = CN.map(label);
+  if (mode === "box") {
+    plot("ch-forest", CN.map(n => ({type:"box", x:n.per_prompt, y:n.per_prompt.map(() => label(n)), name:label(n),
+      orientation:"h", boxpoints:"all", jitter:0.5, pointpos:0, marker:{color:C.method, size:5, opacity:0.55},
+      line:{color:C.method, width:1.5}, fillcolor:"rgba(42,120,214,0.08)", showlegend:false,
+      hovertemplate:"%{y}<br>prompt ΔC %{x:.3f}<extra></extra>"})),
+      {title:{text:`Per-prompt ΔC (${D.fmt.n_prompts} prompts, averaged over ${D.fmt.k} samples)`},
+       xaxis:{title:{text:"ΔC per prompt"}}, yaxis:{autorange:"reversed"}});
+    return;
+  }
+  plot("ch-forest", [
+    {type:"scatter", mode:"markers", name:`method: neuron clamped at all ${T} loops (mean, 95% CI)`, x:CN.map(n => n.dC), y:ys,
+     error_x:{type:"data", symmetric:false, array:CN.map(n => n.ci[1] - n.dC), arrayminus:CN.map(n => n.dC - n.ci[0]),
+              color:C.method, thickness:2.5, width:0}, marker:{color:C.method, size:12},
+     customdata:CN.map(n => [n.ci[0], n.ci[1], n.dz, n.beats, n.z, n.ppl]),
+     hovertemplate:"%{y}<br>ΔC %{x:.3f} [%{customdata[0]:.3f}, %{customdata[1]:.3f}]<br>d_z %{customdata[2]:.2f} · beats %{customdata[3]}/100 random · z %{customdata[4]:.1f}<br>perplexity ratio %{customdata[5]:.2f}<extra></extra>"},
+    {type:"scatter", mode:"markers", name:"random same-layer neurons: 95th percentile", x:CN.map(n => n.null_q95), y:ys,
+     marker:{symbol:"line-ns-open", size:22, color:C.gray, line:{width:3, color:C.gray}}, hovertemplate:"%{y}<br>null 95th pct %{x:.3f}<extra></extra>"},
+    {type:"scatter", mode:"markers", name:"random same-layer neurons: mean", x:CN.map(n => n.null_mean), y:ys,
+     marker:{symbol:"circle-open", size:10, color:C.gray, line:{width:2}}, hovertemplate:"%{y}<br>null mean %{x:.3f}<extra></extra>"}],
+    {title:{text:"Pre-registered confirmatory test"}, xaxis:{title:{text:"mean ΔC (steered − unsteered concept score)"}, zeroline:true},
+     yaxis:{autorange:"reversed"}});
+}
+const tf = document.getElementById("t-forest"), tb = document.getElementById("t-box");
+tf.onclick = () => { tf.classList.add("on"); tb.classList.remove("on"); forest("ci"); };
+tb.onclick = () => { tb.classList.add("on"); tf.classList.remove("on"); forest("box"); };
+
+function compare() {
+  const rows = [
+    [`method: all ${T} loops (confirm set)`, "method", n => n.dC], [`method: all ${T} loops (follow-up set)`, "method", n => n.all_fu],
+    ["Thinking model, confirm prompts", "replication", n => n.think], ["Thinking model, fresh prompts", "replication", n => n.think_fresh],
+    ["T = 1 loop, clamped", "ablation", n => n.T1],
+    ...[...Array(T).keys()].reverse().map(t => [`loop ${t + 1} only`, "ablation", n => n.loop[t]]),
+    ["random same-layer neuron (null mean)", "control", n => n.null_mean], ["opposite sign, α = −1", "control", n => n.opp1],
+    ["opposite sign, α = −4", "control", n => n.opp4], ["held at 0, α = 0", "control", n => n.zero]];
+  const col = {method:C.method, replication:C.repl, ablation:C.abl, control:C.gray};
+  const traces = Object.keys(col).map(role => {
+    const x = [], y = [], text = [];
+    rows.forEach(([name, r, get], i) => { if (r !== role) return;
+      CN.forEach((n, j) => { x.push(get(n)); y.push(rows.length - 1 - i + (j - (CN.length - 1) / 2) * 0.08); text.push(`${name}<br>${label(n)}`); }); });
+    return {type:"scatter", mode:"markers", name:role, x, y, text, marker:{color:col[role], size:10, line:{color:C.surf, width:2}},
+            hovertemplate:"%{text}<br>ΔC %{x:.3f}<extra></extra>"};
+  });
+  plot("ch-compare", traces, {title:{text:`Mean ΔC per neuron (${CN.length} confirmed neurons)`},
+    xaxis:{title:{text:"mean ΔC"}, zeroline:true},
+    yaxis:{tickvals:rows.map((_, i) => rows.length - 1 - i), ticktext:rows.map(r => r[0]), showgrid:false, zeroline:false}});
+}
+
+function nullHist(n) {
+  const el = document.getElementById("ch-null");
+  if (!n.confirmatory) { Plotly.purge(el); el.style.height = "auto";
+    el.innerHTML = '<p class="note">The exploratory unit was not part of the confirmatory test, so it has no random-neuron null.</p>'; return; }
+  el.innerHTML = ""; el.style.height = "";
+  plot("ch-null", [{type:"histogram", x:n.null_means, nbinsx:25, marker:{color:C.gray, line:{color:C.surf, width:1}}, name:"random same-layer neurons",
+                    hovertemplate:"ΔC %{x}<br>%{y} neurons<extra></extra>"}],
+    {title:{text:`${label(n)} vs ${n.null_means.length} random neurons of layer ${n.key.split("_")[0]}`},
+     xaxis:{title:{text:`mean ΔC on ${D.fmt.n_null} prompts`}}, yaxis:{title:{text:"random neurons"}}, showlegend:false,
+     shapes:[{type:"line", x0:n.null_stat, x1:n.null_stat, y0:0, y1:1, yref:"paper", line:{color:C.method, width:3}}],
+     annotations:[{x:n.null_stat, y:1, yref:"paper", text:` candidate: beats ${n.beats}/${n.null_means.length}, z ${n.z.toFixed(1)}`,
+                   showarrow:false, xanchor:"right", yanchor:"top", font:{color:C.ink}}]});
+}
+
+function band(rows, xkey, color, name) {  // mean line with a 95% CI band (two traces: lower bound, then filled upper)
+  const x = rows.map(r => r[xkey]);
+  return [{x, y:rows.map(r => r.ci95[0]), mode:"lines", line:{width:0}, showlegend:false, hoverinfo:"skip"},
+          {x, y:rows.map(r => r.ci95[1]), mode:"lines", line:{width:0}, fill:"tonexty", fillcolor:color + "2e", name:"95% CI", hoverinfo:"skip"},
+          {x, y:rows.map(r => r.mean_dC), mode:"lines+markers", line:{color, width:2}, marker:{size:8}, name,
+           hovertemplate:`${xkey} %{x}<br>ΔC %{y:.3f}<extra></extra>`}];
+}
+
+function dose(n) {
+  const pos = n.dose.filter(r => r.alpha > 0), neg = n.dose.filter(r => r.alpha < 0);
+  const ticks = pos.map(r => r.alpha);
+  plot("ch-dose", [...band(pos, "alpha", C.method, "clamp α > 0"),
+    {x:neg.map(r => -r.alpha), y:neg.map(r => r.mean_dC), mode:"markers", marker:{color:C.gray, size:10, symbol:"diamond"},
+     name:"opposite sign (plotted at |α|)", error_y:{type:"data", symmetric:false, array:neg.map(r => r.ci95[1] - r.mean_dC),
+     arrayminus:neg.map(r => r.mean_dC - r.ci95[0]), color:C.gray}, hovertemplate:"α −%{x}<br>ΔC %{y:.3f}<extra></extra>"}],
+    {title:{text:`Dose-response ${label(n)}`}, xaxis:{type:"log", tickvals:ticks, ticktext:ticks.map(String), title:{text:"α (clamp = α × max activation)"}},
+     yaxis:{title:{text:"mean ΔC"}, zeroline:true},
+     shapes:[{type:"line", x0:n.c_star, x1:n.c_star, y0:0, y1:1, yref:"paper", line:{color:C.abl, width:1.5, dash:"dash"}}],
+     annotations:[{x:Math.log10(n.c_star), y:1, yref:"paper", text:"predicted saturation c*", showarrow:false, xanchor:"left", font:{size:11, color:C.ink2}}]});
+  plot("ch-ppl", [{x:pos.map(r => r.alpha), y:pos.map(r => r.ppl_ratio_median), mode:"lines+markers", line:{color:C.abl, width:2},
+                   name:"median perplexity ratio", hovertemplate:"α %{x}<br>perplexity ratio %{y:.2f}<extra></extra>"}],
+    {title:{text:"Fluency cost (guard at 2)"}, xaxis:{type:"log", tickvals:ticks, ticktext:ticks.map(String), title:{text:"α"}},
+     yaxis:{title:{text:"steered / unsteered perplexity"}}, showlegend:false,
+     shapes:[{type:"line", x0:0, x1:1, xref:"paper", y0:2, y1:2, line:{color:C.gray, width:1}}]});
+}
+
+function loops(n) {
+  const lab = n.locus.map(r => r.loops === "all" ? `all ${T}` : `loop ${r.loops} only`);
+  const colors = n.locus.map(r => r.loops === "all" ? C.method : C.abl);
+  plot("ch-locus", [{type:"bar", x:lab, y:n.locus.map(r => r.mean_dC), marker:{color:colors},
+    error_y:{type:"data", symmetric:false, array:n.locus.map(r => r.ci95[1] - r.mean_dC), arrayminus:n.locus.map(r => r.mean_dC - r.ci95[0]), color:C.ink},
+    hovertemplate:"%{x}<br>ΔC %{y:.3f}<extra></extra>"}],
+    {title:{text:`Loop locus ${label(n)}`}, yaxis:{title:{text:"mean ΔC"}}, showlegend:false, bargap:0.35});
+  plot("ch-locus-kl", [{type:"bar", x:lab, y:n.locus.map(r => r.kl), marker:{color:colors}, hovertemplate:"%{x}<br>KL %{y:.3f} nats<extra></extra>"}],
+    {title:{text:"Effect on the next-token distribution"}, yaxis:{title:{text:"next-token KL (nats)"}}, showlegend:false, bargap:0.35});
+  const vline = [{type:"line", x0:T, x1:T, y0:0, y1:1, yref:"paper", line:{color:C.gray, width:1, dash:"dot"}}];
+  plot("ch-tsweep", band(n.tsweep, "T", C.method, "clamped at every loop"),
+    {title:{text:`Test-time loops ${label(n)} (trained with T = ${T})`}, xaxis:{title:{text:"loops T at inference"}, dtick:1},
+     yaxis:{title:{text:"mean ΔC"}}, shapes:vline});
+  plot("ch-tsweep-kl", [{x:n.tsweep.map(r => r.T), y:n.tsweep.map(r => r.kl), mode:"lines+markers", line:{color:C.repl, width:2},
+                         hovertemplate:"T %{x}<br>KL %{y:.3f} nats<extra></extra>"}],
+    {title:{text:"Mechanistic effect vs T"}, xaxis:{title:{text:"loops T"}, dtick:1}, yaxis:{title:{text:"next-token KL (nats)"}},
+     showlegend:false, shapes:vline});
+  plot("ch-repair", [{type:"bar", x:n.repair.map((_, t) => `clamp at loop ${t + 1} only`), y:n.repair,
+                      marker:{color:n.repair.map((_, t) => t === T - 1 ? C.method : C.abl)}, hovertemplate:"%{x}<br>kept %{y:.2f}<extra></extra>"}],
+    {title:{text:`Self-repair ${label(n)}: share of the injected displacement still present at the output`},
+     yaxis:{title:{text:"surviving / injected"}}, showlegend:false, bargap:0.4,
+     shapes:[{type:"line", x0:0, x1:1, xref:"paper", y0:1, y1:1, line:{color:C.gray, width:1}}]});
+}
+
+function spec() {
+  const keys = D.study.spec_keys.map(k => D.neurons.find(n => n.key === k)).map(n => !n ? "?" : NARROW ? n.unit : label(n));
+  const M = D.study.spec_matrix, lim = Math.max(...M.flat().map(Math.abs));
+  plot("ch-spec", [{type:"heatmap", z:M, x:keys, y:keys, zmin:-lim, zmax:lim, zmid:0, texttemplate:"%{z:.2f}",
+    colorscale:[[0, "#2166ac"], [0.5, "#efefef"], [1, "#b2182b"]], colorbar:{title:{text:"mean ΔC"}},
+    hovertemplate:"steered: %{y}<br>scored: %{x}<br>ΔC %{z:.3f}<extra></extra>"}],
+    {title:{text:"Steering specificity (rows: neuron steered; columns: concept scored)"}, yaxis:{autorange:"reversed"},
+     xaxis:{tickangle:-25}});
+}
+
+function structure() {
+  const S = D.study, L = S.loop_of_max_share.length, layers = [...Array(L).keys()];
+  plot("ch-peak", [{type:"heatmap", z:[...Array(T).keys()].map(t => S.loop_of_max_share.map(row => row[t])), x:layers,
+    y:[...Array(T).keys()].map(t => `loop ${t + 1}`), zmin:0, zmax:1, colorscale:[[0, "#f4f8fd"], [1, "#0e3d7e"]],
+    colorbar:{title:{text:"share"}}, hovertemplate:"layer %{x}, %{y}<br>%{z:.2f} of neurons peak here<extra></extra>"}],
+    {title:{text:"Share of neuron poles peaking at each loop"}, xaxis:{title:{text:"layer"}}, yaxis:{autorange:"reversed"}});
+  const cols = [C.method, C.abl, C.repl];
+  plot("ch-corr", [...S.corr_adjacent_layer.map((row, t) => ({x:layers, y:row, mode:"lines+markers", marker:{size:5},
+      line:{color:cols[t], width:2}, name:`loop ${t + 1} vs ${t + 2}`})),
+    {x:layers, y:S.corr_layer, mode:"lines+markers", marker:{size:5}, line:{color:C.gray, width:2}, name:`loop 1 vs ${T}`}],
+    {title:{text:"Same-token activation correlation between loops"}, xaxis:{title:{text:"layer"}},
+     yaxis:{title:{text:"median Pearson r over neurons"}, range:[-0.2, 1]}});
+}
+
+function judgeAudit() {
+  const ys = CN.map(label);
+  const bars = (key, title, ytitle) => plot(key === "judge_c" ? "ch-judge" : "ch-fluency", [
+    {type:"bar", name:"unsteered", x:ys, y:CN.map(n => n[key][0]), marker:{color:C.gray}},
+    {type:"bar", name:"steered", x:ys, y:CN.map(n => n[key][1]), marker:{color:C.method}}],
+    {title:{text:title}, yaxis:{title:{text:ytitle}, range:[0, 2]}, barmode:"group", bargap:0.3, bargroupgap:0.08, xaxis:{tickangle:-25}});
+  bars("judge_c", `Concept rating (0–2), ${D.fmt.n_judge} prompts`, "mean rating");
+  bars("judge_f", "Fluency rating (0–2)", "mean rating");
+  const G = D.study.audit_groups, names = Object.keys(G);
+  const stat = names.map(k => { const v = G[k].filter(x => x !== null && !Number.isNaN(x)); const m = v.reduce((a, b) => a + b, 0) / v.length;
+    const sd = Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / (v.length - 1)); return [m, 1.96 * sd / Math.sqrt(v.length), v.length]; });
+  plot("ch-audit", [{type:"scatter", mode:"markers", x:names, y:stat.map(s => s[0]),
+    error_y:{type:"data", array:stat.map(s => s[1]), color:C.ink2}, customdata:stat.map(s => s[2]),
+    marker:{size:12, color:names.map(k => k.startsWith("same") ? C.method : k.startsWith("cross") ? C.abl : C.gray)},
+    hovertemplate:"%{x}<br>balanced accuracy %{y:.3f}<br>n = %{customdata}<extra></extra>"}],
+    {title:{text:`Explanation detection across loops (${D.fmt.audit_n} neurons, mean ± 95% CI)`},
+     yaxis:{title:{text:"balanced accuracy"}, range:[0.45, 0.7]}, showlegend:false,
+     shapes:[{type:"line", x0:0, x1:1, xref:"paper", y0:0.5, y1:0.5, line:{color:C.ink2, width:1, dash:"dot"}}],
+     annotations:[{x:1, xref:"paper", y:0.5, text:"chance", showarrow:false, xanchor:"right", yanchor:"bottom", font:{size:11, color:C.ink2}}]});
+}
+
+function repl() {
+  const ys = CN.map(label);
+  const tr = (get, ci, name, color, off) => ({type:"scatter", mode:"markers", name, x:CN.map(get),
+    y:CN.map((_, i) => i + off), marker:{color, size:11}, text:ys,
+    error_x:{type:"data", symmetric:false, array:CN.map(n => ci(n)[1] - get(n)), arrayminus:CN.map(n => get(n) - ci(n)[0]), color, thickness:2, width:0},
+    hovertemplate:`%{text}<br>${name}<br>ΔC %{x:.3f}<extra></extra>`});
+  plot("ch-repl", [tr(n => n.dC, n => n.ci, "Ouro-1.4B (confirmatory)", C.method, -0.2),
+                   tr(n => n.think, n => n.think_ci, "Ouro-1.4B-Thinking, confirm prompts", C.repl, 0),
+                   tr(n => n.think_fresh, n => n.think_fresh_ci, "Ouro-1.4B-Thinking, fresh prompts", C.abl, 0.2)],
+    {title:{text:"Same neuron indices on the reasoning-tuned checkpoint (mean ΔC, 95% CI)"},
+     xaxis:{title:{text:"mean ΔC"}, zeroline:true, rangemode:"tozero"},
+     yaxis:{tickvals:CN.map((_, i) => i), ticktext:ys, autorange:"reversed", showgrid:false, zeroline:false}});
+}
+
+let model = "base";
+function examples(n) {
+  const i = +document.getElementById("prompt").value - 1;
+  const list = model === "base" ? n.examples : n.examples_thinking;
+  document.getElementById("prompt-n").textContent = `${i + 1} of 8`;
+  const show = (t) => esc(t).replace(/\n/g, "↵\n");
+  if (!list || !list.length) {
+    document.getElementById("ex-prompt").innerHTML = '<span class="note">No saved generations for this neuron and model (the exploratory unit was not in the confirmatory or replication runs).</span>';
+    ["ex-un", "ex-st"].forEach(id => { document.getElementById(id).textContent = ""; });
+  } else {
+    const e = list[i];
+    document.getElementById("ex-prompt").innerHTML = `<b>Prompt:</b> "${esc(e.prompt)}"`;
+    document.getElementById("ex-un").innerHTML = show(e.unsteered);
+    document.getElementById("ex-st").innerHTML = show(e.steered);
+  }
+  document.getElementById("ex-steer-h").textContent = `${label(n)} clamped (α = ${n.alpha})`;
+  document.getElementById("ex-label").textContent = n.label ? `Local Qwen3.5 explanation: ${n.label}` : "";
+  document.getElementById("ex-top").innerHTML = n.top.map(c => `<div class="ctx">${esc(c.text).replace(/&lt;&lt;([\s\S]*?)&gt;&gt;/g, "<b>$1</b>").replace(/\n/g, "↵\n")}`
+    + `<br><span class="note">activation ${c.activation.toFixed(2)} at loop ${c.loop}</span></div>`).join("");
+}
+document.getElementById("prompt").oninput = () => examples(cur());
+const mb = document.getElementById("m-base"), mt = document.getElementById("m-think");
+mb.onclick = () => { model = "base"; mb.classList.add("on"); mt.classList.remove("on"); examples(cur()); };
+mt.onclick = () => { model = "think"; mt.classList.add("on"); mb.classList.remove("on"); examples(cur()); };
+
+function perNeuron() { const n = cur(); nullHist(n); dose(n); loops(n); examples(n); }
+sel.onchange = perNeuron;
+forest("ci"); compare(); spec(); structure(); judgeAudit(); repl(); perNeuron();
+</script>
+</body>
+</html>

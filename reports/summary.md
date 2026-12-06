@@ -19,22 +19,7 @@ Each did this more strongly than 99 or 100 of 100 randomly chosen neurons from t
 Forcing a neuron on at only one of the four passes barely works. The model seems to repair a one-off push, so the push has to be repeated at every pass.
 
 ## Glossary
-| term | meaning here |
-|---|---|
-| looped / recurrent-depth model | a transformer that applies the same stack of layers several times per token ([Ouro](https://arxiv.org/abs/2510.25741): 24 layers × 4 loops) |
-| loop (t) | one pass through the shared stack; Ouro was trained with T = 4 |
-| neuron (ℓ, i) | element i of the SwiGLU activation `silu(gate·x)·(up·x)` entering `down_proj` in layer ℓ; it fires once per loop |
-| pole | the sign of a neuron's activation; positive (+) and negative (−) poles are treated as separate units ([Goodfire](https://already-clean.goodfire.com/)) |
-| atlas | the per-neuron, per-pole, per-loop top-activating text contexts collected from 8M tokens |
-| clamp / steer | overwrite a neuron's activation with α × its maximum observed activation (signed by pole) at every position (and every loop unless stated) |
-| concept direction u | normalize(mean embedding of the neuron's top contexts − mean embedding of random contexts), in bge-small-en-v1.5 space |
-| concept score C, ΔC | cosine of a continuation's embedding with u; ΔC = steered − unsteered, paired by seed |
-| random same-layer null | the same intervention applied to 100 random neurons from the candidate's layer, scored with the candidate's u |
-| Holm | step-down correction controlling family-wise error across the 5 candidates |
-| d_z | mean paired difference / SD of paired differences |
-| distinct-2 | unique / total bigrams of one continuation (a per-text variant of distinct-n, [Li et al. 2016](https://arxiv.org/abs/1510.03055)); low values mean repetitive, degenerate text |
-| PPL ratio | perplexity of the steered continuation / unsteered continuation, both scored by the unsteered model |
-| super-additive | the effect of clamping all loops together exceeds the sum of single-loop effects |
+Jargon (looped model, loop, neuron, pole, atlas, clamp, concept score ΔC, random same-layer null, Holm, d_z, distinct-2, perplexity ratio, super-additive, …) is explained in plain words and technically in the [README glossary](../README.md#glossary).
 
 ## Models in this study
 | model | role | architecture | params | training data | loops | neurons | here |
