@@ -313,10 +313,69 @@ def examples_md(res_dir: Path, h: dict, idx: int = 1) -> str:
     return "\n".join(out)
 
 
+def runs_md(res_dir: Path, h: dict) -> str:
+    """Run matrix: every inference/evaluation run of the study (no model is trained). Sizes and seeds are read from the
+    results metadata; seed offsets written as "+ n" are the constants in run_pipeline.py (the screen seed is the .env
+    SEED, which prereg.py stores in candidates.json as SEED + 1000)."""
+    rd = lambda n: json.loads((res_dir / n).read_text(encoding="utf-8"))
+    pre, conf, scr, fu = rd("candidates.json"), rd("confirm.json"), rd("screen.json"), rd("followups.json")
+    rep, fresh, ex = rd("replication.json"), rd("replication_fresh.json"), rd("extras.json")
+    s0, s, n0 = pre["seed"], h["study"], h["neurons"][0]
+    f0 = fu[n0["key"]]
+    alphas = ", ".join(f"{a:g}" for a in [r["alpha"] for r in f0["dose"]["rows"]])
+    Ts = [r["T"] for r in f0["t_sweep"]["rows"]]
+    base, think = pre["model"].split("/")[-1], rep["model"].split("/")[-1]
+    pk = lambda d: f"{d['n_prompts']} × {d['k']} × {d['n_tokens']}"
+    fu_p = f"{s['n_followup']} confirm × 1 × {conf['n_tokens']}"
+    rows = [
+        ("1", "setup_check", base, f"none; loss at T = 1…{len(rd('setup_check.json')['loss_by_T'])} loops", "held-out atlas-stream chunks",
+         "–", "–", "setup_check.json", "sanity check"),
+        ("2", "build_atlas, audit", base, "none; read every neuron at every loop", "8M atlas tokens (ATLAS_TOKENS)", "–", "–",
+         "atlas.pt (Hugging Face), loop_structure.json, cross_loop_corr.npz", "descriptive"),
+        ("3", "screen_candidates", base, f"clamp α ∈ {{1, 2, 4}} × max\\|a\\|, all loops, {len(scr['steered'])} most coherent of "
+         f"{len(scr['pool'])} poles", "25 discovery × 1 × 32", "unsteered", str(s0 - 1000), "screen.json",
+         "selection (discovery prompts)"),
+        ("4", "validate_candidates", base, f"top {len(scr['validation'])} units at their screen α",
+         f"{scr['validation'][0]['n']} other discovery × 1 × {conf['n_tokens']}", "unsteered; fluency and degeneracy guards",
+         f"{s0 - 1000} + 1", "screen.json", "selection (discovery prompts)"),
+        ("5", "confirm_steering", base, f"clamp the K = {pre['K']} units at all {pre['T']} loops (pre-registered α)",
+         f"{pk(conf)} (confirm)", f"unsteered (paired seeds); R = {conf['R']} random same-layer neurons on "
+         f"{conf['n_null_prompts']} × 1", str(conf["seed"]), "confirm.json, confirm_examples.jsonl", "**confirmatory**"),
+        ("6", "followups: specificity", base, "steer neuron i, score concept j", fu_p, "off-diagonal concepts", f"{s0} + 400",
+         "followups.json", "post hoc"),
+        ("7", "followups: dose, loop locus, T sweep", base, f"α ∈ {{{alphas}}}; single loop t = 1…{pre['T']}; "
+         f"T = {Ts[0]}…{Ts[-1]}", fu_p, "all-loop clamp at T = 4 on the same prompts", f"{s0} + 500", "followups.json",
+         "pre-registered secondary (T sweep post hoc)"),
+        ("8", "followups: necessity", base, "zero the neuron on its own top contexts", f"{n0['abl_n']} contexts",
+         f"R = {n0['abl_R']} random same-layer ablations", f"{s0} + 500", "followups.json", "pre-registered secondary"),
+        ("9", "llm_judge", f"{base} texts, Qwen3.5-9B judge", "method vs unsteered, blind 0–2 ratings",
+         f"{s['n_judge']} confirm × 1 × {conf['n_tokens']}", "unsteered texts", str(s0), "llm_judge.json, llm_judge_texts.json",
+         "pre-registered secondary"),
+        ("10", "audit", f"{base} atlas, Qwen3.5-9B explainer", "explain at loop 1 and 4, detect at same / other loop",
+         f"{s['audit_n']} neurons", "shuffled explanation", str(s0 - 1000), "audit.json", "H4 (pre-registered)"),
+        ("11", "extras: seed sets", base, "method", f"{conf['n_prompts']} confirm × 1 × {conf['n_tokens']} per seed set",
+         "unsteered", ", ".join(map(str, ex["seed_sets"])), "extras.json", "post hoc robustness"),
+        ("12", "extras: α = 0", base, "neuron held at 0 at all loops", fu_p, "unsteered", f"{s0} + 500", "extras.json",
+         "post hoc control"),
+        ("13", "extras: keyword log-mass, self-repair", base, "teacher-forced keyword probability on the seed-set texts; "
+         "residual displacement left at the output after a single-loop clamp", f"{conf['n_prompts']} / {s['n_followup']} "
+         "confirm prompts, no sampling", "unsteered", "–", "extras.json", "post hoc"),
+        ("14", "replicate", think, "same neuron indices, base clamp values and concept directions", f"{pk(rep)} (confirm)",
+         f"R = {rep['R']} random neurons on {rep['n_null_prompts']} × 1", str(rep["seed"]),
+         "replication.json, replication_examples.jsonl", "replication"),
+        ("15", "replicate_fresh", think, "same as run 14", f"{pk(fresh)} (unused reserve split)",
+         f"R = {fresh['R']} random neurons on {fresh['n_null_prompts']} × 1", str(fresh["seed"]),
+         "replication_fresh.json, replication_fresh_examples.jsonl", "replication"),
+    ]
+    head = ["#", "phase", "model", "intervention", "prompts × samples × new tokens", "compared against", "seed",
+            "output (results/Ouro-1.4B/)", "status"]
+    return "\n".join(["| " + " | ".join(head) + " |", "|" + "---|" * len(head)] + ["| " + " | ".join(r) + " |" for r in rows])
+
+
 def readme_blocks(res_dir: Path, h: dict) -> dict[str, str]:
     """All generated README blocks, keyed by marker name."""
     return {"headline": headline_md(h), "scores": scores_md(h), "comparison": comparison_md(h),
-            "examples": examples_md(res_dir, h)}
+            "examples": examples_md(res_dir, h), "runs": runs_md(res_dir, h)}
 
 
 def sync_readme(path: Path, blocks: dict[str, str]) -> bool:
@@ -325,11 +384,12 @@ def sync_readme(path: Path, blocks: dict[str, str]) -> bool:
     old = path.read_text(encoding="utf-8")
     text = old
     for name, body in blocks.items():
-        pat = re.compile(rf"(<!-- BEGIN GENERATED: {re.escape(name)} -->\n).*?(\n<!-- END GENERATED: {re.escape(name)} -->)",
+        # the body between the markers is optional, so a freshly added empty block is filled too
+        pat = re.compile(rf"(<!-- BEGIN GENERATED: {re.escape(name)} -->\n)(?:.*?\n)?(<!-- END GENERATED: {re.escape(name)} -->)",
                          re.S)
         if not pat.search(text):
             raise KeyError(f"{path.name} has no generated block '{name}'")
-        text = pat.sub(lambda m: m.group(1) + body.strip("\n") + m.group(2), text)  # lambda: body is not a regex template
+        text = pat.sub(lambda m: m.group(1) + body.strip("\n") + "\n" + m.group(2), text)  # lambda: body is no template
     if text != old:
         path.write_text(text, encoding="utf-8")
     return text != old

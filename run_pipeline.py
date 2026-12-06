@@ -323,16 +323,13 @@ def replicate_fresh(c: Ctx) -> None:
 
 
 def report(c: Ctx) -> None:
-    """Figures from results JSON + HTML viewer pages for every screened candidate."""
-    from loopneuron.plots import all_figures
+    """Tables, figures, summary images, README blocks and website (render.render_all) + model-dependent viewer pages."""
+    from loopneuron.render import render_all
     from loopneuron.viewer import index_page, neuron_page
 
     base = c.out if c.s.run_tag else c.s.root  # dry runs keep figures/viewer inside their results folder
-    figs = all_figures(c.out, base / "figures")
-    c.log.info("figures: %s", [str(f.name) for f in figs])
-    from loopneuron.reporting import write_tables
-
-    c.log.info("tables: %s", [t.name for t in write_tables(c.out, (c.out if c.s.run_tag else base / "reports") / "tables")])
+    made = render_all(c.out, base, table_dir=c.out / "tables" if c.s.run_tag else None, publish=not c.s.run_tag)
+    c.log.info("rendered: %s", [str(f.name) for f in made])
     vdir = base / "docs" / "viewer"
     vdir.mkdir(parents=True, exist_ok=True)
     conf = {r["key"]: r for r in c.read("confirm.json")["results"]} if (c.out / "confirm.json").exists() else {}

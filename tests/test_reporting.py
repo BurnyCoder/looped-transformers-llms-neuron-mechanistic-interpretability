@@ -65,6 +65,13 @@ def test_sync_readme_replaces_only_marked_blocks(tmp_path):
     assert not reporting.sync_readme(p, {"a": "new | $1 \1"})
 
 
+def test_sync_readme_fills_empty_block(tmp_path):
+    p = tmp_path / "README.md"
+    p.write_text("a\n<!-- BEGIN GENERATED: x -->\n<!-- END GENERATED: x -->\nb\n", encoding="utf-8")
+    assert reporting.sync_readme(p, {"x": "body"})
+    assert p.read_text(encoding="utf-8") == "a\n<!-- BEGIN GENERATED: x -->\nbody\n<!-- END GENERATED: x -->\nb\n"
+
+
 def test_sync_readme_raises_on_missing_marker(tmp_path):
     p = tmp_path / "README.md"
     p.write_text("no markers here\n", encoding="utf-8")
@@ -99,6 +106,7 @@ def test_readme_blocks_have_every_row():
     header = blocks["comparison"].splitlines()[0]
     assert header.count("|") == len(h["neurons"]) + len(h["exploratory"]) + 2
     assert blocks["examples"].count("clamped (") == 2 * len(h["neurons"])  # base model + Thinking replication
+    assert blocks["runs"].count(chr(10) + "| ") == 15 and "**confirmatory**" in blocks["runs"]
 
 
 def test_examples_block_loop_numbers_are_within_T():
