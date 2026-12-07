@@ -217,7 +217,7 @@ No generated text was saved for the random-neuron null, the opposite-sign and α
   - dose-response with the fluency cost, the loop locus, the test-time loop sweep and self-repair;
   - the specificity heatmap, the loop structure of all neurons, the LLM judge, the audit and the replication;
   - an example browser: 8 saved prompts per neuron, base and Thinking models, and the neuron's top contexts.
-  - Every chart has a plain-words and a technical explanation, hover tooltips and a neuron selector.
+  - Every chart has a plain-words and a technical explanation, hover tooltips, a collapsible data table of the plotted values and a neuron selector.
 - **[Neuron viewer](https://burnycoder.github.io/looped-transformers-llms-neuron-mechanistic-interpretability/viewer/)** ([docs/viewer/](docs/viewer/index.html)): token heatmaps of the top 8 contexts of each of the 10 screened candidates at every loop.
 
 **Artifacts:**

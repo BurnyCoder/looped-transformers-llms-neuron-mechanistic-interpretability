@@ -71,7 +71,17 @@ Site prose was checked against the code:
   - The screen compares against unsteered text, not random units.
   - The keyword and self-repair analyses use no sampling and different prompt counts than the α = 0 run.
 
-## 5. Remaining limitations (not fixed; stated in the README or here)
+## 5. Second pass: plan completion check (2026-12-07)
+A re-check of every plan item found three gaps, now fixed:
+- **Fresh full runs would skip the README blocks and the site.** The `report` phase calls the renderer, but `featured_neurons.jsonl` (top contexts for the examples block and the site) was written only by the later `publish` phase. `report` now writes it before rendering, and `publish` uploads that file.
+- **Crash on runs where a neuron is not significant.** `followups` and `llm_judge` cover only significant neurons, while `headline.load` reads every confirm row. `render.missing_inputs` now detects that, and the renderer logs a warning and skips the summary outputs instead of raising. A test covers it.
+- **No table view for the site charts.** Every chart now has a collapsible data table of its plotted values and CIs.
+  - The dataviz palette validator passes the three hue slots (blue `#2a78d6`, aqua `#1baf7a`, orange `#eb6834`): lightness, chroma, CVD ΔE ≥ 9.2, normal-vision ΔE ≥ 24.0. It warns that aqua is below 3:1 contrast against the surface; the guideline then requires visible labels or a table view. Legends and row labels were present already, and the tables complete the remedy.
+  - Gray `#8c8b86` is the neutral color for controls and the null, always labeled, so it intentionally fails the chroma floor for identity hues.
+
+External links: 59 of the 60 distinct URLs in the README return HTTP 200; the 60th is the BibTeX URL captured with its closing braces, and the clean repository URL returns 200. The Kerby (2014) DOI returns 403 to automated requests, but it is registered in the DOI handle system and redirects to the publisher.
+
+## 6. Remaining limitations (not fixed; stated in the README or here)
 - The findings table, methodology and glossary still contain hand-typed numbers (protocol constants and the findings table, which predate the generated blocks). They were verified above, but they are not regenerated automatically. AGENTS.md now says they must be re-checked after any results change.
 - The README example prompt (confirm prompt 2) was originally chosen for readability. It is the same prompt for all five neurons, and for two neurons little concept is visible on it; the README says so. All 8 saved prompts are on the site.
 - No text was saved for the random-neuron null, the opposite-sign and α = 0 controls, or the loop ablations, so those appear only as numbers. This is listed in the To-do.
