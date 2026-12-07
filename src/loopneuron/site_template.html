@@ -50,6 +50,9 @@
   .ctx b { background:#fde3d6; }
   button.toggle { font-size:13px; padding:4px 10px; margin-right:6px; border:1px solid var(--grid); border-radius:4px;
                   background:var(--plane); cursor:pointer; }
+  details.datatable { font-size:12.5px; margin:2px 0 12px; color:var(--ink2); }
+  details.datatable summary { cursor:pointer; }
+  details.datatable .tablewrap { max-height:320px; overflow:auto; }
   button.toggle.on { background:var(--method); color:#fff; border-color:var(--method); }
   @media (max-width: 800px) { .explain, .row, .ex { grid-template-columns: 1fr; } header, .filters { padding-left:14px; }
     .filters { position:static; } main { padding:6px 8px 40px; } section { padding:12px 10px; } }
@@ -268,7 +271,44 @@ if (NARROW) { BASE.font.size = 10; CFG.displayModeBar = false; }
 const merge = (a, b) => { for (const k in b) { const v = b[k];
   if (v && typeof v === "object" && !Array.isArray(v) && a[k] && typeof a[k] === "object") merge(a[k], v); else a[k] = v; }
   return a; };
-const plot = (id, traces, layout) => Plotly.react(id, traces, merge(structuredClone(BASE), layout), CFG);
+const plot = (id, traces, layout) => { Plotly.react(id, traces, merge(structuredClone(BASE), layout), CFG); tableFor(id, traces, (layout.title || {}).text || ""); };
+// Table view of a chart's traces, in a <details> right after the chart. Orientation: the value is on x when y holds
+// categories or meta.h is set (dot charts); CIs come from error bars or meta.ci; meta.labels / meta.note override text.
+function tableFor(id, traces, title) {
+  let d = document.querySelector(`details.datatable[data-for="${id}"]`);
+  if (!d) {  // charts in a two-column .row get their tables below the row, so the grid keeps its two columns
+    const el = document.getElementById(id);
+    let pos = el.parentElement.classList.contains("row") ? el.parentElement : el;
+    while (pos.nextElementSibling && pos.nextElementSibling.classList.contains("datatable")) pos = pos.nextElementSibling;
+    d = document.createElement("details"); d.className = "datatable"; d.dataset.for = id; pos.after(d);
+  }
+  const rows = [];
+  for (const t of traces) {
+    if (t.hoverinfo === "skip") continue;  // CI-band helper traces; their bounds are listed with the mean trace
+    const name = t.name || "–", m = t.meta || {};
+    if (t.type === "heatmap") {  // meta.cell names the row and column dimensions, e.g. ["steered", "scored"]
+      const [a, b] = m.cell || ["row", "column"];
+      t.y.forEach((yv, i) => t.x.forEach((xv, j) => rows.push([name, `${[a, yv].join(" ").trim()}, ${b} ${xv}`, t.z[i][j], ""])));
+      continue;
+    }
+    if (t.type === "box" || t.type === "histogram") {
+      const v = t.x;
+      rows.push([name, `${v.length} values (mean)`, v.reduce((a, b) => a + b, 0) / v.length,
+                 `range ${f3(Math.min(...v))} to ${f3(Math.max(...v))}${m.note ? "; " + m.note : ""}`]);
+      continue;
+    }
+    const horiz = typeof t.y[0] !== "number" || m.h, val = horiz ? t.x : t.y, err = horiz ? t.error_x : t.error_y;
+    const cat = m.labels || t.text || (horiz ? t.y : t.x);
+    val.forEach((v, i) => {
+      const ci = (m.ci && m.ci[i]) || (err && err.array ? [v - (err.arrayminus || err.array)[i], v + err.array[i]] : null);
+      rows.push([name, String(cat[i]), v, ci ? `[${f3(ci[0])}, ${f3(ci[1])}]` : ""]);
+    });
+  }
+  const td = (c) => `<td>${typeof c === "number" ? f3(c) : esc(String(c)).replace(/&lt;br&gt;/g, " · ")}</td>`;
+  d.innerHTML = `<summary>Data table: ${esc(title)} (${rows.length} rows)</summary><div class="tablewrap"><table><thead><tr><th>series</th>`
+    + `<th>item</th><th>value</th><th>95% CI / note</th></tr></thead><tbody>`
+    + rows.map(r => `<tr>${r.map(td).join("")}</tr>`).join("") + `</tbody></table></div>`;
+}
 const f3 = (v) => (v === null || v === undefined) ? "–" : (Math.round(v * 1000) / 1000 + 0).toFixed(3);
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const CN = D.neurons.filter(n => n.confirmatory);
@@ -323,7 +363,7 @@ function compare() {
     const x = [], y = [], text = [];
     rows.forEach(([name, r, get], i) => { if (r !== role) return;
       CN.forEach((n, j) => { x.push(get(n)); y.push(rows.length - 1 - i + (j - (CN.length - 1) / 2) * 0.08); text.push(`${name}<br>${label(n)}`); }); });
-    return {type:"scatter", mode:"markers", name:role, x, y, text, marker:{color:col[role], size:10, line:{color:C.surf, width:2}},
+    return {type:"scatter", mode:"markers", name:role, x, y, text, meta:{h:true}, marker:{color:col[role], size:10, line:{color:C.surf, width:2}},
             hovertemplate:"%{text}<br>ΔC %{x:.3f}<extra></extra>"};
   });
   plot("ch-compare", traces, {title:{text:`Mean ΔC per neuron (${CN.length} confirmed neurons)`},
@@ -334,9 +374,10 @@ function compare() {
 function nullHist(n) {
   const el = document.getElementById("ch-null");
   if (!n.confirmatory) { Plotly.purge(el); el.style.height = "auto";
+    document.querySelector('details.datatable[data-for="ch-null"]')?.remove();
     el.innerHTML = '<p class="note">The exploratory unit was not part of the confirmatory test, so it has no random-neuron null.</p>'; return; }
   el.innerHTML = ""; el.style.height = "";
-  plot("ch-null", [{type:"histogram", x:n.null_means, nbinsx:25, marker:{color:C.gray, line:{color:C.surf, width:1}}, name:"random same-layer neurons",
+  plot("ch-null", [{type:"histogram", x:n.null_means, nbinsx:25, meta:{note:`candidate ${f3(n.null_stat)}`}, marker:{color:C.gray, line:{color:C.surf, width:1}}, name:"random same-layer neurons",
                     hovertemplate:"ΔC %{x}<br>%{y} neurons<extra></extra>"}],
     {title:{text:`${label(n)} vs ${n.null_means.length} random neurons of layer ${n.key.split("_")[0]}`},
      xaxis:{title:{text:`mean ΔC on ${D.fmt.n_null} prompts`}}, yaxis:{title:{text:"random neurons"}}, showlegend:false,
@@ -349,7 +390,7 @@ function band(rows, xkey, color, name) {  // mean line with a 95% CI band (two t
   const x = rows.map(r => r[xkey]);
   return [{x, y:rows.map(r => r.ci95[0]), mode:"lines", line:{width:0}, showlegend:false, hoverinfo:"skip"},
           {x, y:rows.map(r => r.ci95[1]), mode:"lines", line:{width:0}, fill:"tonexty", fillcolor:color + "2e", name:"95% CI", hoverinfo:"skip"},
-          {x, y:rows.map(r => r.mean_dC), mode:"lines+markers", line:{color, width:2}, marker:{size:8}, name,
+          {x, y:rows.map(r => r.mean_dC), mode:"lines+markers", line:{color, width:2}, marker:{size:8}, name, meta:{ci:rows.map(r => r.ci95)},
            hovertemplate:`${xkey} %{x}<br>ΔC %{y:.3f}<extra></extra>`}];
 }
 
@@ -357,7 +398,7 @@ function dose(n) {
   const pos = n.dose.filter(r => r.alpha > 0), neg = n.dose.filter(r => r.alpha < 0);
   const ticks = pos.map(r => r.alpha);
   plot("ch-dose", [...band(pos, "alpha", C.method, "clamp α > 0"),
-    {x:neg.map(r => -r.alpha), y:neg.map(r => r.mean_dC), mode:"markers", marker:{color:C.gray, size:10, symbol:"diamond"},
+    {x:neg.map(r => -r.alpha), y:neg.map(r => r.mean_dC), meta:{labels:neg.map(r => `α = ${r.alpha}`)}, mode:"markers", marker:{color:C.gray, size:10, symbol:"diamond"},
      name:"opposite sign (plotted at |α|)", error_y:{type:"data", symmetric:false, array:neg.map(r => r.ci95[1] - r.mean_dC),
      arrayminus:neg.map(r => r.mean_dC - r.ci95[0]), color:C.gray}, hovertemplate:"α −%{x}<br>ΔC %{y:.3f}<extra></extra>"}],
     {title:{text:`Dose-response ${label(n)}`}, xaxis:{type:"log", tickvals:ticks, ticktext:ticks.map(String), title:{text:"α (clamp = α × max activation)"}},
@@ -398,7 +439,7 @@ function loops(n) {
 function spec() {
   const keys = D.study.spec_keys.map(k => D.neurons.find(n => n.key === k)).map(n => !n ? "?" : NARROW ? n.unit : label(n));
   const M = D.study.spec_matrix, lim = Math.max(...M.flat().map(Math.abs));
-  plot("ch-spec", [{type:"heatmap", z:M, x:keys, y:keys, zmin:-lim, zmax:lim, zmid:0, texttemplate:"%{z:.2f}",
+  plot("ch-spec", [{type:"heatmap", z:M, x:keys, y:keys, meta:{cell:["steered", "scored"]}, zmin:-lim, zmax:lim, zmid:0, texttemplate:"%{z:.2f}",
     colorscale:[[0, "#2166ac"], [0.5, "#efefef"], [1, "#b2182b"]], colorbar:{title:{text:"mean ΔC"}},
     hovertemplate:"steered: %{y}<br>scored: %{x}<br>ΔC %{z:.3f}<extra></extra>"}],
     {title:{text:"Steering specificity (rows: neuron steered; columns: concept scored)"}, yaxis:{autorange:"reversed"},
@@ -407,7 +448,7 @@ function spec() {
 
 function structure() {
   const S = D.study, L = S.loop_of_max_share.length, layers = [...Array(L).keys()];
-  plot("ch-peak", [{type:"heatmap", z:[...Array(T).keys()].map(t => S.loop_of_max_share.map(row => row[t])), x:layers,
+  plot("ch-peak", [{type:"heatmap", meta:{cell:["", "layer"]}, z:[...Array(T).keys()].map(t => S.loop_of_max_share.map(row => row[t])), x:layers,
     y:[...Array(T).keys()].map(t => `loop ${t + 1}`), zmin:0, zmax:1, colorscale:[[0, "#f4f8fd"], [1, "#0e3d7e"]],
     colorbar:{title:{text:"share"}}, hovertemplate:"layer %{x}, %{y}<br>%{z:.2f} of neurons peak here<extra></extra>"}],
     {title:{text:"Share of neuron poles peaking at each loop"}, xaxis:{title:{text:"layer"}}, yaxis:{autorange:"reversed"}});
@@ -442,7 +483,7 @@ function judgeAudit() {
 
 function repl() {
   const ys = CN.map(label);
-  const tr = (get, ci, name, color, off) => ({type:"scatter", mode:"markers", name, x:CN.map(get),
+  const tr = (get, ci, name, color, off) => ({type:"scatter", mode:"markers", name, meta:{h:true}, x:CN.map(get),
     y:CN.map((_, i) => i + off), marker:{color, size:11}, text:ys,
     error_x:{type:"data", symmetric:false, array:CN.map(n => ci(n)[1] - get(n)), arrayminus:CN.map(n => get(n) - ci(n)[0]), color, thickness:2, width:0},
     hovertemplate:`%{text}<br>${name}<br>ΔC %{x:.3f}<extra></extra>`});
