@@ -324,11 +324,15 @@ def replicate_fresh(c: Ctx) -> None:
 
 def report(c: Ctx) -> None:
     """Tables, figures, summary images, README blocks and website (render.render_all) + model-dependent viewer pages."""
+    from loopneuron.publish import featured_jsonl
     from loopneuron.render import render_all
     from loopneuron.viewer import index_page, neuron_page
 
     base = c.out if c.s.run_tag else c.s.root  # dry runs keep figures/viewer inside their results folder
-    made = render_all(c.out, base, table_dir=c.out / "tables" if c.s.run_tag else None, publish=not c.s.run_tag)
+    keys = [f'{x["layer"]}_{x["neuron"]}_{x["pole"]}' for x in c.read("screen.json")["candidates"]]
+    featured_jsonl(c.atlas, c.chunks("atlas"), c.tok, keys, c.out / "featured_neurons.jsonl")  # top contexts for render
+    made = render_all(c.out, base, table_dir=c.out / "tables" if c.s.run_tag else None, publish=not c.s.run_tag,
+                      log=c.log)
     c.log.info("rendered: %s", [str(f.name) for f in made])
     vdir = base / "docs" / "viewer"
     vdir.mkdir(parents=True, exist_ok=True)
@@ -394,10 +398,9 @@ Terms of Use (https://commoncrawl.org/terms-of-use), and remain subject to those
 
 def publish(c: Ctx) -> None:
     """Upload atlas + results to a public HF dataset in the 'Looped-LM neurons' collection (no models are trained)."""
-    from loopneuron.publish import featured_jsonl, publish as upload
+    from loopneuron.publish import publish as upload
 
-    keys = [f'{x["layer"]}_{x["neuron"]}_{x["pole"]}' for x in c.read("screen.json")["candidates"]]
-    feat = featured_jsonl(c.atlas, c.chunks("atlas"), c.tok, keys, c.out / "featured_neurons.jsonl")
+    feat = c.out / "featured_neurons.jsonl"  # written by the report phase, which runs before publish
     files = {"atlas.pt": c.out / "atlas.pt", "tokens_atlas.npy": c.s.root / "cache" / "tokens_atlas.npy",
              "featured_neurons.jsonl": feat}
     files.update({f"results/{p.name}": p for p in sorted(c.out.glob("*.json"))})

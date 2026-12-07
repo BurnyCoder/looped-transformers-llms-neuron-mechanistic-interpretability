@@ -23,3 +23,21 @@ def test_write_site_embeds_parsable_data(tmp_path):
     assert all(len(n["examples"]) == 8 for n in d["neurons"] if n["confirmatory"])  # 8 saved prompts per neuron
     used = set(re.findall(r'data-k="(\w+)"', page))
     assert used <= set(d["fmt"]), f"template uses fmt keys missing from site._fmt: {used - set(d['fmt'])}"
+
+
+def test_render_skips_summary_outputs_when_a_neuron_lacks_followups(tmp_path):
+    """A run where a confirm candidate is not significant has no follow-ups for it: render must skip, not crash."""
+    import shutil
+
+    from loopneuron import render
+
+    assert render.missing_inputs(RES) == []
+    res = tmp_path / "res"
+    shutil.copytree(RES, res, ignore=shutil.ignore_patterns("atlas.pt"))
+    fu = json.loads((res / "followups.json").read_text(encoding="utf-8"))
+    key = json.loads((res / "confirm.json").read_text(encoding="utf-8"))["results"][0]["key"]
+    del fu[key]
+    (res / "followups.json").write_text(json.dumps(fu), encoding="utf-8")
+    assert render.missing_inputs(res) == [f"follow-ups/judge for {key}"]
+    (res / "featured_neurons.jsonl").unlink()
+    assert render.missing_inputs(res) == ["featured_neurons.jsonl"]
